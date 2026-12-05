@@ -26,7 +26,17 @@
           "api_token": "Token API"
         },
         "data_description": {
-          "api_token": "Il token dà accesso al tuo account Nuki: tienilo segreto."
+          "api_token": "Il token dà accesso al tuo account Nuki: tienilo segreto. Lascialo vuoto per comandare la serratura solo via MQTT locale, senza account Nuki."
+        }
+      },
+      "mqtt_only": {
+        "title": "Solo MQTT locale",
+        "description": "La serratura funziona solo via MQTT: senza account Nuki né cloud. Prima abilita MQTT nell'app Nuki indicando il tuo broker. Serrature trovate sul broker: {found}.",
+        "data": {
+          "mqtt_topic": "Argomento MQTT della serratura"
+        },
+        "data_description": {
+          "mqtt_topic": "nuki/ seguito dal Nuki ID della serratura."
         }
       },
       "select_lock": {
@@ -69,12 +79,16 @@
       "cannot_connect": "Impossibile raggiungere la Nuki Web API.",
       "unknown": "Errore imprevisto.",
       "no_devices": "Nessuna Smart Lock su questo account.",
+      "mqtt_topic_no_id": "L'argomento deve terminare con il Nuki ID di 8 caratteri (nuki/1A2B3C4D).",
+      "not_a_lock": "Questo dispositivo Nuki non è una Smart Lock.",
+      "web_or_mqtt": "Senza token, MQTT è obbligatorio.",
       "lock_not_in_account": "Questa serratura non appartiene a questo account Nuki.",
       "mqtt_no_data": "Nessun dato ricevuto su questo argomento: controlla MQTT nell'app Nuki o deseleziona MQTT.",
       "mqtt_not_configured": "L'integrazione MQTT non è configurata."
     },
     "abort": {
       "already_configured": "Questa serratura è già configurata.",
+      "mqtt_not_configured": "Senza token la serratura ha bisogno di MQTT: configura prima l'integrazione MQTT.",
       "invalid_discovery_info": "Messaggio di rilevamento MQTT non valido.",
       "not_supported": "Questo dispositivo Nuki non è una Smart Lock.",
       "reauth_successful": "Token aggiornato.",
@@ -88,12 +102,22 @@
         "data": {
           "scan_interval": "Intervallo di interrogazione della Web API",
           "action_transport": "Canale per le azioni della serratura",
-          "auth_entities": "Un interruttore per ogni utente o codice"
+          "auth_entities": "Un interruttore per ogni utente o codice",
+          "matter_lock": "Entità serratura Matter",
+          "auth_labels": "Persone (authId = persona, mezzo)",
+          "linked_locks": "Sblocca anche in caso di apertura affidabile"
         },
         "data_description": {
-          "scan_interval": "Lascia vuoto per il valore automatico: 30 s, oppure 300 s quando MQTT è in linea."
+          "scan_interval": "Lascia vuoto per il valore automatico: 30 s, oppure 300 s quando MQTT è in linea.",
+          "matter_lock": "Per il canale Matter: la stessa serratura aggiunta tramite Matter.",
+          "auth_labels": "Una riga per autorizzazione, ad es. 178887 = Alice, telecomando. Gli id arrivano con ogni azione (lockActionEvent) e cambiano da serratura a serratura. Scrivi - come persona per nessuno (66368 = -, web). Prevale sui nomi del cloud; solo questi id sono considerati affidabili.",
+          "linked_locks": "Due serrature su una porta: quando questa viene sbloccata o aperta da una persona della lista o dal suo pulsante (non a mano, non via Matter/MQTT), sblocca anche queste, ognuna tramite il proprio canale. Le loro aperture nei 10 s successivi non vengono rimandate."
         }
       }
+    },
+    "error": {
+      "matter_lock_required": "Scegli l'entità serratura Matter per il canale Matter.",
+      "auth_labels_invalid": "Ogni riga deve essere: authId = persona, mezzo."
     }
   },
   "selector": {
@@ -101,14 +125,16 @@
       "options": {
         "auto": "Automatico (MQTT se in linea, altrimenti Web API)",
         "mqtt": "Solo MQTT (locale)",
-        "web": "Solo Web API (cloud)"
+        "web": "Solo Web API (cloud)",
+        "matter": "Matter (tramite l'entità serratura Matter)"
       }
     },
     "transport": {
       "options": {
         "auto": "Automatico (MQTT se in linea, altrimenti Web API)",
         "mqtt": "Solo MQTT (locale)",
-        "web": "Solo Web API (cloud)"
+        "web": "Solo Web API (cloud)",
+        "matter": "Matter (tramite l'entità serratura Matter)"
       }
     },
     "lock_action": {
@@ -155,6 +181,9 @@
       },
       "web_api_connected": {
         "name": "Connessione Web API"
+      },
+      "problem": {
+        "name": "Problema"
       }
     },
     "button": {
@@ -186,7 +215,23 @@
               "button_no_action": "Pulsante premuto (nessuna azione impostata)",
               "fob_no_action": "Fob premuto (nessuna azione impostata)",
               "wrong_code": "Codice Keypad errato",
-              "wrong_fingerprint": "Impronta digitale rifiutata"
+              "wrong_fingerprint": "Impronta digitale rifiutata",
+              "command_failed": "Comando rifiutato"
+            }
+          }
+        }
+      },
+      "presses": {
+        "name": "Pressioni pulsante e fob",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "button_press_1": "Pulsante premuto una volta",
+              "button_press_2": "Pulsante premuto due volte",
+              "button_press_3": "Pulsante premuto 3 volte",
+              "fob_press_1": "Fob premuto una volta",
+              "fob_press_2": "Fob premuto due volte",
+              "fob_press_3": "Fob premuto 3 volte"
             }
           }
         }
@@ -594,6 +639,12 @@
     },
     "mqtt_unavailable": {
       "message": "L'integrazione MQTT non è disponibile."
+    },
+    "matter_lock_missing": {
+      "message": "Nessuna entità serratura Matter scelta nelle opzioni dell'integrazione."
+    },
+    "matter_unsupported_action": {
+      "message": "Matter non ha alcun comando per {action}."
     },
     "mqtt_offline": {
       "message": "La serratura non è raggiungibile tramite MQTT."

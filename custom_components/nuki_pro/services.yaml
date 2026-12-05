@@ -26,6 +26,7 @@ lock_action:
             - auto
             - mqtt
             - web
+            - matter
 
 create_keypad_code:
   target:

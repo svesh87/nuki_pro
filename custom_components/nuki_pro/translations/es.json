@@ -26,7 +26,17 @@
           "api_token": "Token API"
         },
         "data_description": {
-          "api_token": "El token da acceso a tu cuenta Nuki: mantenlo en secreto."
+          "api_token": "El token da acceso a tu cuenta Nuki: mantenlo en secreto. Déjalo en blanco para controlar la cerradura solo por MQTT local, sin cuenta Nuki."
+        }
+      },
+      "mqtt_only": {
+        "title": "Solo MQTT local",
+        "description": "La cerradura funciona solo por MQTT: sin cuenta Nuki ni nube. Primero activa MQTT en la aplicación Nuki con los datos de tu bróker. Cerraduras encontradas en el bróker: {found}.",
+        "data": {
+          "mqtt_topic": "Tema de la cerradura"
+        },
+        "data_description": {
+          "mqtt_topic": "nuki/ seguido del Nuki ID de la cerradura."
         }
       },
       "select_lock": {
@@ -69,12 +79,16 @@
       "cannot_connect": "No se pudo conectar con la Nuki Web API.",
       "unknown": "Error inesperado.",
       "no_devices": "No hay ninguna cerradura en esta cuenta.",
+      "mqtt_topic_no_id": "El tema debe terminar con el Nuki ID de 8 caracteres (nuki/1A2B3C4D).",
+      "not_a_lock": "Este dispositivo Nuki no es una cerradura.",
+      "web_or_mqtt": "Sin token, MQTT es obligatorio.",
       "lock_not_in_account": "Esta cerradura no pertenece a esta cuenta Nuki.",
       "mqtt_no_data": "No se ha recibido nada en este tema: comprueba MQTT en la aplicación Nuki o desmarca MQTT.",
       "mqtt_not_configured": "La integración MQTT no está configurada."
     },
     "abort": {
       "already_configured": "Esta cerradura ya está configurada.",
+      "mqtt_not_configured": "Sin token, la cerradura necesita MQTT: configura primero la integración MQTT.",
       "invalid_discovery_info": "Mensaje de descubrimiento MQTT no válido.",
       "not_supported": "Este dispositivo Nuki no es una cerradura.",
       "reauth_successful": "Token actualizado.",
@@ -88,12 +102,22 @@
         "data": {
           "scan_interval": "Intervalo de sondeo de la Web API",
           "action_transport": "Canal para las acciones de la cerradura",
-          "auth_entities": "Un interruptor por usuario o código"
+          "auth_entities": "Un interruptor por usuario o código",
+          "matter_lock": "Entidad de cerradura Matter",
+          "auth_labels": "Personas (authId = persona, medio)",
+          "linked_locks": "Desbloquear también en una apertura de confianza"
         },
         "data_description": {
-          "scan_interval": "Déjalo en blanco para el valor automático: 30 s, o 300 s mientras MQTT esté conectado."
+          "scan_interval": "Déjalo en blanco para el valor automático: 30 s, o 300 s mientras MQTT esté conectado.",
+          "matter_lock": "Para el canal Matter: la misma cerradura añadida mediante Matter.",
+          "auth_labels": "Una línea por autorización, p. ej. 178887 = Alice, llavero. Los id llegan con cada acción (lockActionEvent) y cambian de una cerradura a otra. Escribe - como persona para nadie (66368 = -, web). Tiene prioridad sobre los nombres de la nube; solo estos id se consideran de confianza.",
+          "linked_locks": "Dos cerraduras en una puerta: cuando una persona de la lista o su botón desbloquea o abre esta (no a mano, no por Matter/MQTT), desbloquear también estas, cada una por su propio canal. Sus aperturas en los 10 s siguientes no se devuelven."
         }
       }
+    },
+    "error": {
+      "matter_lock_required": "Elige la entidad de cerradura Matter para el canal Matter.",
+      "auth_labels_invalid": "Cada línea debe ser: authId = persona, medio."
     }
   },
   "selector": {
@@ -101,14 +125,16 @@
       "options": {
         "auto": "Automático (MQTT si está conectado; si no, Web API)",
         "mqtt": "Solo MQTT (local)",
-        "web": "Solo Web API (nube)"
+        "web": "Solo Web API (nube)",
+        "matter": "Matter (mediante la entidad de cerradura Matter)"
       }
     },
     "transport": {
       "options": {
         "auto": "Automático (MQTT si está conectado; si no, Web API)",
         "mqtt": "Solo MQTT (local)",
-        "web": "Solo Web API (nube)"
+        "web": "Solo Web API (nube)",
+        "matter": "Matter (mediante la entidad de cerradura Matter)"
       }
     },
     "lock_action": {
@@ -155,6 +181,9 @@
       },
       "web_api_connected": {
         "name": "Conexión a la Web API"
+      },
+      "problem": {
+        "name": "Problema"
       }
     },
     "button": {
@@ -186,7 +215,23 @@
               "button_no_action": "Botón pulsado (sin acción configurada)",
               "fob_no_action": "Fob pulsado (sin acción configurada)",
               "wrong_code": "Código de teclado incorrecto",
-              "wrong_fingerprint": "Huella dactilar rechazada"
+              "wrong_fingerprint": "Huella dactilar rechazada",
+              "command_failed": "Comando rechazado"
+            }
+          }
+        }
+      },
+      "presses": {
+        "name": "Pulsaciones de botón y fob",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "button_press_1": "Botón pulsado una vez",
+              "button_press_2": "Botón pulsado dos veces",
+              "button_press_3": "Botón pulsado 3 veces",
+              "fob_press_1": "Fob pulsado una vez",
+              "fob_press_2": "Fob pulsado dos veces",
+              "fob_press_3": "Fob pulsado 3 veces"
             }
           }
         }
@@ -594,6 +639,12 @@
     },
     "mqtt_unavailable": {
       "message": "La integración MQTT no está disponible."
+    },
+    "matter_lock_missing": {
+      "message": "No hay ninguna entidad de cerradura Matter elegida en las opciones de la integración."
+    },
+    "matter_unsupported_action": {
+      "message": "Matter no tiene ningún comando para {action}."
     },
     "mqtt_offline": {
       "message": "No se puede acceder a la cerradura por MQTT."

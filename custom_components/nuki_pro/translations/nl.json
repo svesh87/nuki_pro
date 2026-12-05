@@ -26,7 +26,17 @@
           "api_token": "API-token"
         },
         "data_description": {
-          "api_token": "Het token geeft toegang tot je Nuki-account: houd het geheim."
+          "api_token": "Het token geeft toegang tot je Nuki-account: houd het geheim. Laat het leeg om het slot alleen via lokale MQTT te bedienen, zonder Nuki-account."
+        }
+      },
+      "mqtt_only": {
+        "title": "Alleen lokale MQTT",
+        "description": "Het slot werkt alleen via MQTT: zonder Nuki-account en zonder cloud. Activeer eerst MQTT met je broker in de Nuki-app. Sloten gevonden op de broker: {found}.",
+        "data": {
+          "mqtt_topic": "Topic van het slot"
+        },
+        "data_description": {
+          "mqtt_topic": "nuki/ gevolgd door de Nuki ID van het slot."
         }
       },
       "select_lock": {
@@ -69,12 +79,16 @@
       "cannot_connect": "Kan de Nuki Web API niet bereiken.",
       "unknown": "Onverwachte fout.",
       "no_devices": "Geen Smart Lock in dit account.",
+      "mqtt_topic_no_id": "Het topic moet eindigen op de Nuki ID van 8 tekens (nuki/1A2B3C4D).",
+      "not_a_lock": "Dit Nuki-apparaat is geen Smart Lock.",
+      "web_or_mqtt": "Zonder token is MQTT verplicht.",
       "lock_not_in_account": "Dit slot hoort niet bij dit Nuki-account.",
       "mqtt_no_data": "Niets ontvangen op dit topic: controleer MQTT in de Nuki-app, of vink MQTT uit.",
       "mqtt_not_configured": "De MQTT-integratie is niet ingesteld."
     },
     "abort": {
       "already_configured": "Dit slot is al geconfigureerd.",
+      "mqtt_not_configured": "Zonder token heeft het slot MQTT nodig: stel eerst de MQTT-integratie in.",
       "invalid_discovery_info": "Ongeldig MQTT-discoverybericht.",
       "not_supported": "Dit Nuki-apparaat is geen Smart Lock.",
       "reauth_successful": "Token bijgewerkt.",
@@ -88,12 +102,22 @@
         "data": {
           "scan_interval": "Polling-interval van de Web API",
           "action_transport": "Kanaal voor slotacties",
-          "auth_entities": "Eén schakelaar per gebruiker of code"
+          "auth_entities": "Eén schakelaar per gebruiker of code",
+          "matter_lock": "Matter-slotentiteit",
+          "auth_labels": "Personen (authId = persoon, middel)",
+          "linked_locks": "Ook ontgrendelen bij een vertrouwde opening"
         },
         "data_description": {
-          "scan_interval": "Laat leeg voor automatisch: 30 s, of 300 s zolang MQTT online is."
+          "scan_interval": "Laat leeg voor automatisch: 30 s, of 300 s zolang MQTT online is.",
+          "matter_lock": "Voor het Matter-kanaal: hetzelfde slot, toegevoegd via Matter.",
+          "auth_labels": "Eén regel per autorisatie, bijv. 178887 = Alice, fob. De id's komen mee met elke slotactie (lockActionEvent) en verschillen per slot. Schrijf - als persoon voor niemand (66368 = -, web). Gaat voor de namen uit de cloud; alleen deze id's gelden als vertrouwd.",
+          "linked_locks": "Twee sloten op één deur: wordt dit slot ontgrendeld of geopend door een persoon uit de lijst of met de knop (niet met de hand, niet via Matter/MQTT), dan worden deze ook ontgrendeld, elk via zijn eigen kanaal. Hun openingen in de volgende 10 s worden niet teruggegeven."
         }
       }
+    },
+    "error": {
+      "matter_lock_required": "Kies de Matter-slotentiteit voor het Matter-kanaal.",
+      "auth_labels_invalid": "Elke regel moet luiden: authId = persoon, middel."
     }
   },
   "selector": {
@@ -101,14 +125,16 @@
       "options": {
         "auto": "Automatisch (MQTT indien online, anders Web API)",
         "mqtt": "Alleen MQTT (lokaal)",
-        "web": "Alleen Web API (cloud)"
+        "web": "Alleen Web API (cloud)",
+        "matter": "Matter (via de Matter-slotentiteit)"
       }
     },
     "transport": {
       "options": {
         "auto": "Automatisch (MQTT indien online, anders Web API)",
         "mqtt": "Alleen MQTT (lokaal)",
-        "web": "Alleen Web API (cloud)"
+        "web": "Alleen Web API (cloud)",
+        "matter": "Matter (via de Matter-slotentiteit)"
       }
     },
     "lock_action": {
@@ -155,6 +181,9 @@
       },
       "web_api_connected": {
         "name": "Web API-verbinding"
+      },
+      "problem": {
+        "name": "Probleem"
       }
     },
     "button": {
@@ -186,7 +215,23 @@
               "button_no_action": "Knop ingedrukt (geen actie ingesteld)",
               "fob_no_action": "Fob ingedrukt (geen actie ingesteld)",
               "wrong_code": "Verkeerde keypadcode",
-              "wrong_fingerprint": "Vingerafdruk geweigerd"
+              "wrong_fingerprint": "Vingerafdruk geweigerd",
+              "command_failed": "Opdracht geweigerd"
+            }
+          }
+        }
+      },
+      "presses": {
+        "name": "Knop- en fob-drukken",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "button_press_1": "Knop één keer ingedrukt",
+              "button_press_2": "Knop twee keer ingedrukt",
+              "button_press_3": "Knop 3 keer ingedrukt",
+              "fob_press_1": "Fob één keer ingedrukt",
+              "fob_press_2": "Fob twee keer ingedrukt",
+              "fob_press_3": "Fob 3 keer ingedrukt"
             }
           }
         }
@@ -594,6 +639,12 @@
     },
     "mqtt_unavailable": {
       "message": "De MQTT-integratie is niet beschikbaar."
+    },
+    "matter_lock_missing": {
+      "message": "Er is geen Matter-slotentiteit gekozen in de opties van de integratie."
+    },
+    "matter_unsupported_action": {
+      "message": "Matter heeft geen opdracht voor {action}."
     },
     "mqtt_offline": {
       "message": "Het slot is niet bereikbaar via MQTT."

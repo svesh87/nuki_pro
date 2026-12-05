@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 from homeassistant.components.binary_sensor import (
     BinarySensorDeviceClass,
@@ -22,6 +23,8 @@ from .const import (
     DOOR_REMOVED,
     STATE_LOCKED,
     STATE_LOCKING,
+    STATE_MOTOR_BLOCKED,
+    STATE_UNCALIBRATED,
     STATE_UNLATCHED,
     STATE_UNLATCHING,
     STATE_UNLOCKED,
@@ -65,6 +68,29 @@ def _unlocked(data: NukiData) -> bool | None:
     return None
 
 
+def problems(data: NukiData) -> list[str]:
+    """What needs a look: jam, calibration, batteries, the live channel."""
+    found: list[str] = []
+    status = data.status
+    if status.state == STATE_MOTOR_BLOCKED:
+        found.append("motor_blocked")
+    elif status.state == STATE_UNCALIBRATED:
+        found.append("uncalibrated")
+    for key, critical in (
+        ("battery_critical", status.battery_critical),
+        ("keypad_battery_critical", status.keypad_battery_critical),
+        ("door_sensor_battery_critical", status.doorsensor_battery_critical),
+    ):
+        if critical:
+            found.append(key)
+    if data.extra.get("mqtt_enabled"):
+        if not data.mqtt_online:
+            found.append("mqtt_offline")
+    elif data.extra.get("web_enabled") and not data.web_available:
+        found.append("web_api_offline")
+    return found
+
+
 def _keypad_tampered(data: NukiData) -> bool | None:
     mounting = data.status.keypad_mounting_state
     if mounting in (None, 0):
@@ -78,6 +104,7 @@ class NukiBinarySensorDescription(BinarySensorEntityDescription):
 
     value_fn: Callable[[NukiData], bool | None]
     exists_fn: Callable[[NukiData], bool] = lambda _: True
+    attributes_fn: Callable[[NukiData], dict[str, Any]] | None = None
     # Device of the entity: None for the lock, else an accessory
     accessory: str | None = None
     requires_web: bool = False
@@ -100,6 +127,15 @@ BINARY_SENSORS: tuple[NukiBinarySensorDescription, ...] = (
         device_class=BinarySensorDeviceClass.BATTERY,
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda data: data.status.battery_critical,
+    ),
+    NukiBinarySensorDescription(
+        # One sensor to alert on: the reasons are in the attributes
+        key="problem",
+        translation_key="problem",
+        device_class=BinarySensorDeviceClass.PROBLEM,
+        value_fn=lambda data: bool(problems(data)),
+        attributes_fn=lambda data: {"problems": problems(data)},
+        always_available=True,
     ),
     NukiBinarySensorDescription(
         key="battery_charging",
@@ -237,3 +273,10 @@ class NukiBinarySensor(NukiProEntity, BinarySensorEntity):
     def is_on(self) -> bool | None:
         """Return the value."""
         return self.entity_description.value_fn(self.data)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Details, for the sensors that have some."""
+        if (attributes_fn := self.entity_description.attributes_fn) is None:
+            return None
+        return attributes_fn(self.data)

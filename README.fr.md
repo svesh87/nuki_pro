@@ -8,6 +8,8 @@
 
 [English version](README.md)
 
+> **Fork svesh87/nuki_pro** : ce texte est celui de l'auteur. Les ajouts du fork (sans jeton en MQTT seul, canal Matter, liste des personnes, serrures liées, appuis bouton et badge, capteur « Problème ») sont décrits dans le [README anglais](README.md).
+
 Intégration personnalisée pour la **Nuki Smart Lock Pro (5e génération)**, et plus largement les serrures Nuki de type 5 (Go, Pro, Ultra) et 3.0/4.0 Pro.
 Elle donne accès à toutes les fonctions de la serrure, **sans Bridge** (non compatible avec la 5e génération) et **sans routeur Thread** :
 

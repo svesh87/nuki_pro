@@ -65,6 +65,8 @@ STATUS_TOPICS: dict[str, tuple[str, Callable[[str], Any]]] = {
     "batteryCharging": ("battery_charging", parse_bool),
     "batteryChargeState": ("battery_charge", parse_int),
     "keypadBatteryCritical": ("keypad_battery_critical", parse_bool),
+    # 0 without keypad (published anyway), 1 mounted, else removed
+    "keypadMountingState": ("keypad_mounting_state", parse_int),
     "doorsensorState": ("door_state", parse_int),
     "doorsensorBatteryCritical": ("doorsensor_battery_critical", parse_bool),
     "timestamp": ("timestamp", parse_timestamp),
@@ -105,6 +107,8 @@ MQTT_TRIGGERS: dict[int, str] = {
     172: "mqtt",
 }
 TRIGGER_BUTTON = 2
+# App, Bluetooth, fob or Nuki Web: the authId says which
+TRIGGER_SYSTEM = 0
 
 # lockActionEvent action codes for a press configured as "no action"
 ACTION_FOB_NO_ACTION = 80

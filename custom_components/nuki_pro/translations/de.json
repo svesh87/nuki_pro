@@ -26,7 +26,17 @@
           "api_token": "API-Token"
         },
         "data_description": {
-          "api_token": "Das Token gewährt Zugriff auf dein Nuki-Konto – halte es geheim."
+          "api_token": "Das Token gewährt Zugriff auf dein Nuki-Konto – halte es geheim. Lass es leer, um das Schloss nur über lokales MQTT zu steuern, ohne Nuki-Konto."
+        }
+      },
+      "mqtt_only": {
+        "title": "Nur lokales MQTT",
+        "description": "Das Schloss läuft nur über MQTT: ohne Nuki-Konto und ohne Cloud. Richte zuerst MQTT mit deinem Broker in der Nuki-App ein. Auf dem Broker gefundene Schlösser: {found}.",
+        "data": {
+          "mqtt_topic": "Topic des Schlosses"
+        },
+        "data_description": {
+          "mqtt_topic": "nuki/ gefolgt von der Nuki-ID des Schlosses."
         }
       },
       "select_lock": {
@@ -69,12 +79,16 @@
       "cannot_connect": "Die Nuki Web API ist nicht erreichbar.",
       "unknown": "Unerwarteter Fehler.",
       "no_devices": "Kein Smart Lock in diesem Konto.",
+      "mqtt_topic_no_id": "Das Topic muss mit der 8-stelligen Nuki-ID enden (nuki/1A2B3C4D).",
+      "not_a_lock": "Dieses Nuki-Gerät ist kein Smart Lock.",
+      "web_or_mqtt": "Ohne Token ist MQTT erforderlich.",
       "lock_not_in_account": "Dieses Schloss gehört nicht zu diesem Nuki-Konto.",
       "mqtt_no_data": "In diesem Topic wurde nichts empfangen: Prüfe MQTT in der Nuki-App oder deaktiviere MQTT.",
       "mqtt_not_configured": "Die MQTT-Integration ist nicht eingerichtet."
     },
     "abort": {
       "already_configured": "Dieses Schloss ist bereits konfiguriert.",
+      "mqtt_not_configured": "Ohne Token braucht das Schloss MQTT: Richte zuerst die MQTT-Integration ein.",
       "invalid_discovery_info": "Ungültige MQTT-Discovery-Nachricht.",
       "not_supported": "Dieses Nuki-Gerät ist kein Smart Lock.",
       "reauth_successful": "Token aktualisiert.",
@@ -88,12 +102,22 @@
         "data": {
           "scan_interval": "Abfrageintervall der Web API",
           "action_transport": "Kanal für Schlossaktionen",
-          "auth_entities": "Ein Schalter pro Benutzer oder Code"
+          "auth_entities": "Ein Schalter pro Benutzer oder Code",
+          "matter_lock": "Matter-Schloss-Entität",
+          "auth_labels": "Personen (authId = Person, Mittel)",
+          "linked_locks": "Bei vertrauenswürdigem Öffnen auch entriegeln"
         },
         "data_description": {
-          "scan_interval": "Leer lassen für den automatischen Wert: 30 s bzw. 300 s, solange MQTT online ist."
+          "scan_interval": "Leer lassen für den automatischen Wert: 30 s bzw. 300 s, solange MQTT online ist.",
+          "matter_lock": "Für den Matter-Kanal: dasselbe Schloss, über Matter hinzugefügt.",
+          "auth_labels": "Eine Zeile pro Berechtigung, z. B. 178887 = Alice, Fob. Die IDs kommen mit jeder Schlossaktion (lockActionEvent) und sind je Schloss verschieden. Schreibe - als Person für niemanden (66368 = -, Web). Hat Vorrang vor den Namen aus der Cloud; nur diese IDs gelten als vertrauenswürdig.",
+          "linked_locks": "Zwei Schlösser an einer Tür: Wird dieses von einer Person der Liste oder per Taste entriegelt oder geöffnet (nicht von Hand, nicht über Matter/MQTT), werden diese ebenfalls entriegelt, jedes über seinen eigenen Kanal. Ihre Öffnungen in den nächsten 10 s werden nicht zurückgegeben."
         }
       }
+    },
+    "error": {
+      "matter_lock_required": "Wähle die Matter-Schloss-Entität für den Matter-Kanal.",
+      "auth_labels_invalid": "Jede Zeile muss lauten: authId = Person, Mittel."
     }
   },
   "selector": {
@@ -101,14 +125,16 @@
       "options": {
         "auto": "Automatisch (MQTT, wenn online, sonst Web API)",
         "mqtt": "Nur MQTT (lokal)",
-        "web": "Nur Web API (Cloud)"
+        "web": "Nur Web API (Cloud)",
+        "matter": "Matter (über die Matter-Schloss-Entität)"
       }
     },
     "transport": {
       "options": {
         "auto": "Automatisch (MQTT, wenn online, sonst Web API)",
         "mqtt": "Nur MQTT (lokal)",
-        "web": "Nur Web API (Cloud)"
+        "web": "Nur Web API (Cloud)",
+        "matter": "Matter (über die Matter-Schloss-Entität)"
       }
     },
     "lock_action": {
@@ -155,6 +181,9 @@
       },
       "web_api_connected": {
         "name": "Verbindung zur Web API"
+      },
+      "problem": {
+        "name": "Problem"
       }
     },
     "button": {
@@ -186,7 +215,23 @@
               "button_no_action": "Taste gedrückt (keine Aktion festgelegt)",
               "fob_no_action": "Fob gedrückt (keine Aktion festgelegt)",
               "wrong_code": "Falscher Keypad-Code",
-              "wrong_fingerprint": "Fingerabdruck abgelehnt"
+              "wrong_fingerprint": "Fingerabdruck abgelehnt",
+              "command_failed": "Befehl abgelehnt"
+            }
+          }
+        }
+      },
+      "presses": {
+        "name": "Tasten- und Fob-Drücke",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "button_press_1": "Taste einmal gedrückt",
+              "button_press_2": "Taste zweimal gedrückt",
+              "button_press_3": "Taste dreimal gedrückt",
+              "fob_press_1": "Fob einmal gedrückt",
+              "fob_press_2": "Fob zweimal gedrückt",
+              "fob_press_3": "Fob dreimal gedrückt"
             }
           }
         }
@@ -594,6 +639,12 @@
     },
     "mqtt_unavailable": {
       "message": "Die MQTT-Integration ist nicht verfügbar."
+    },
+    "matter_lock_missing": {
+      "message": "In den Optionen der Integration ist keine Matter-Schloss-Entität gewählt."
+    },
+    "matter_unsupported_action": {
+      "message": "Matter hat keinen Befehl für {action}."
     },
     "mqtt_offline": {
       "message": "Das Schloss ist über MQTT nicht erreichbar."

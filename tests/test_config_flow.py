@@ -159,6 +159,160 @@ async def test_mqtt_discovery_flow(
     assert result["reason"] == "already_configured"
 
 
+def _mqtt_only(found: dict[str, str], info: tuple[int | None, str | None]):
+    """MQTT set up, `found` locks on the broker, `info` read from the lock."""
+    return (
+        patch(f"{FLOW}._async_mqtt_ready", AsyncMock(return_value=True)),
+        patch(f"{FLOW}._async_scan_mqtt_locks", AsyncMock(return_value=found)),
+        patch(f"{FLOW}._async_read_lock_info", AsyncMock(return_value=info)),
+        patch("custom_components.nuki_pro.async_setup_entry", return_value=True),
+    )
+
+
+async def test_user_flow_mqtt_only(hass: HomeAssistant) -> None:
+    """Empty token: the lock is picked on the broker, no Web API call."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    ready, scan, read, setup = _mqtt_only({NUKI_ID: MQTT_TOPIC}, (5, "Нижний"))
+    with ready, scan, read, setup:
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_API_TOKEN: "  "}
+        )
+        assert result["step_id"] == "mqtt_only"
+        assert result["description_placeholders"] == {"found": "1"}
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_MQTT_TOPIC: f"{MQTT_TOPIC}/"}
+        )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "Нижний"
+    assert result["data"] == {
+        CONF_NUKI_ID: NUKI_ID,
+        "device_type": 5,
+        "smartlock_id": SMARTLOCK_ID,
+        CONF_API_TOKEN: None,
+        CONF_USE_MQTT: True,
+        CONF_MQTT_TOPIC: MQTT_TOPIC,
+    }
+    assert result["result"].unique_id == NUKI_ID
+
+
+async def test_mqtt_only_errors(hass: HomeAssistant) -> None:
+    """Topic without a Nuki ID, silent topic, an Opener; no MQTT at all."""
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    ready, scan, _, _ = _mqtt_only({}, (None, None))
+    with ready, scan:
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+        assert result["step_id"] == "mqtt_only"
+        assert result["description_placeholders"] == {"found": "0"}
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_MQTT_TOPIC: "nuki/front"}
+        )
+        assert result["errors"] == {"base": "mqtt_topic_no_id"}
+        for info, error in (((None, None), "mqtt_no_data"), ((2, "Opener"), "not_a_lock")):
+            with patch(f"{FLOW}._async_read_lock_info", AsyncMock(return_value=info)):
+                result = await hass.config_entries.flow.async_configure(
+                    result["flow_id"], {CONF_MQTT_TOPIC: MQTT_TOPIC}
+                )
+            assert result["errors"] == {"base": error}
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_USER}
+    )
+    with _no_mqtt():
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "mqtt_not_configured"
+
+
+async def test_mqtt_discovery_mqtt_only(hass: HomeAssistant) -> None:
+    """A discovered lock without token: its topic is proposed first."""
+    info = MqttServiceInfo(
+        topic=f"{MQTT_TOPIC}/deviceType",
+        payload=b"5",
+        qos=0,
+        retain=True,
+        subscribed_topic="nuki/+/deviceType",
+        timestamp=0,
+    )
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_MQTT}, data=info
+    )
+    ready, scan, read, setup = _mqtt_only({"0BADCAFE": "nuki/0BADCAFE"}, (4, None))
+    with ready, scan, read, setup:
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+        assert result["step_id"] == "mqtt_only"
+        assert result["description_placeholders"] == {"found": "2"}
+        schema = result["data_schema"].schema
+        default = next(key for key in schema if key == CONF_MQTT_TOPIC).default()
+        assert default == MQTT_TOPIC
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_MQTT_TOPIC: MQTT_TOPIC}
+        )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == f"Nuki {NUKI_ID}"
+    assert result["data"]["device_type"] == 4
+    assert result["data"]["smartlock_id"] == (4 << 32) | int(NUKI_ID, 16)
+
+
+async def test_reconfigure_mqtt_only(hass: HomeAssistant) -> None:
+    """Without a token, MQTT cannot be switched off."""
+    entry = make_entry(use_mqtt=True, token=None)
+    entry.add_to_hass(hass)
+    result = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_USE_MQTT: False}
+    )
+    assert result["errors"] == {"base": "web_or_mqtt"}
+    with (
+        patch(f"{FLOW}._async_mqtt_ready", AsyncMock(return_value=True)),
+        patch(f"{FLOW}._async_probe_mqtt_topic", AsyncMock(return_value=True)),
+        patch("custom_components.nuki_pro.async_setup_entry", return_value=True),
+    ):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {CONF_USE_MQTT: True, CONF_MQTT_TOPIC: MQTT_TOPIC}
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data[CONF_API_TOKEN] is None
+
+
+async def test_options_flow_matter(hass: HomeAssistant) -> None:
+    """MQTT only: no cloud options; the Matter channel needs its entity."""
+    entry = make_entry(use_mqtt=True, token=None)
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    schema = result["data_schema"].schema
+    assert {str(key) for key in schema} == {
+        CONF_ACTION_TRANSPORT,
+        "matter_lock",
+        "auth_labels",
+    }
+    transport = next(key for key in schema if key == CONF_ACTION_TRANSPORT)
+    assert schema[transport].config["options"] == ["auto", "mqtt", "matter"]
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_ACTION_TRANSPORT: "matter"}
+    )
+    assert result["errors"] == {"matter_lock": "matter_lock_required"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {CONF_ACTION_TRANSPORT: "mqtt", "auth_labels": "178887 Серёжа"},
+    )
+    assert result["errors"] == {"auth_labels": "auth_labels_invalid"}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {CONF_ACTION_TRANSPORT: "matter", "matter_lock": "lock.porte_d_entree_matter"},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options == {
+        CONF_ACTION_TRANSPORT: "matter",
+        "matter_lock": "lock.porte_d_entree_matter",
+    }
+
+
 async def test_reauth_flow(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker) -> None:
     """A new token is stored."""
     mock_web_api(aioclient_mock)

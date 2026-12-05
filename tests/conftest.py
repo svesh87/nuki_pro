@@ -223,8 +223,8 @@ def mock_web_api(
     aioclient_mock.delete(f"{API}/smartlock/{SMARTLOCK_ID}/auth/auth-code-1", status=204)
 
 
-def make_entry(use_mqtt: bool = False) -> MockConfigEntry:
-    """Config entry of the test lock."""
+def make_entry(use_mqtt: bool = False, token: str | None = TOKEN) -> MockConfigEntry:
+    """Config entry of the test lock (token None: MQTT only)."""
     return MockConfigEntry(
         domain=DOMAIN,
         title="Porte d'entrée",
@@ -233,7 +233,7 @@ def make_entry(use_mqtt: bool = False) -> MockConfigEntry:
             CONF_NUKI_ID: NUKI_ID,
             CONF_DEVICE_TYPE: 5,
             CONF_SMARTLOCK_ID: SMARTLOCK_ID,
-            CONF_API_TOKEN: TOKEN,
+            CONF_API_TOKEN: token,
             CONF_USE_MQTT: use_mqtt,
             CONF_MQTT_TOPIC: MQTT_TOPIC if use_mqtt else None,
         },

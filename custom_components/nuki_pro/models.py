@@ -8,6 +8,40 @@ from typing import Any, Literal
 
 # An MQTT event and a Web API log line closer than this describe one action
 ACTIVITY_MATCH_WINDOW = 120
+# "Nobody" in the people list (a web session, a shared code...)
+NO_PERSON = frozenset({"", "-", "—"})
+
+
+@dataclass(frozen=True)
+class AuthLabel:
+    """Who is behind an authorization id of the lock, and with what."""
+
+    person: str | None
+    via: str | None
+
+
+def parse_auth_labels(text: str) -> dict[int, AuthLabel]:
+    """Parse the people list: one ``authId = person, via`` per line.
+
+    The via part is optional; a person written as "-" or "—" means nobody
+    (e.g. the Nuki Web session). Empty lines and lines starting with # are
+    skipped. Raises ValueError on a malformed line.
+    """
+    labels: dict[int, AuthLabel] = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        auth_id, sep, rest = line.partition("=")
+        if not sep or not auth_id.strip().isdigit():
+            raise ValueError(raw)
+        person, _, via = (part.strip() for part in rest.partition(","))
+        if person in NO_PERSON and not via:
+            raise ValueError(raw)
+        labels[int(auth_id)] = AuthLabel(
+            person=None if person in NO_PERSON else person, via=via or None
+        )
+    return labels
 
 
 @dataclass
@@ -60,6 +94,14 @@ class NukiActivity:
     auto_unlock: bool | None = None
     presses: int | None = None
     log_id: str | None = None
+    # How: the "via" of the people list (fob, app...), else the trigger
+    via: str | None = None
+    # Live MQTT events only: a known person or the lock button, never a
+    # manual turn, Matter/MQTT command or unknown authorization
+    trusted: bool | None = None
+    # command_failed: the lock's commandResponse code (0x45...), reason in
+    # `completion`
+    error_code: str | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """Return the activity as event / attribute data."""
@@ -67,10 +109,13 @@ class NukiActivity:
             "action": self.event,
             "trigger": self.trigger,
             "user": self.user,
+            "via": self.via,
+            "trusted": self.trusted,
             "auth_id": self.auth_id,
             "code_id": self.code_id,
             "source": self.source,
             "completion": self.completion,
+            "error_code": self.error_code,
             "auto_unlock": self.auto_unlock,
             "presses": self.presses,
             "timestamp": self.timestamp.isoformat(),
@@ -101,6 +146,9 @@ class NukiData:
     advanced_config: dict[str, Any] = field(default_factory=dict)
     auths: dict[str, dict[str, Any]] = field(default_factory=dict)
     auths_supported: bool = True
+    # The people list of the options (authId -> person, via): wins over the
+    # cloud names, and works without a token
+    auth_labels: dict[int, AuthLabel] = field(default_factory=dict)
     logs: list[dict[str, Any]] = field(default_factory=list)
     logs_supported: bool = True
     # Recent lock activities, newest first, per channel
@@ -168,12 +216,21 @@ class NukiData:
 
     @property
     def has_keypad(self) -> bool:
-        """A Keypad (1 or 2) is paired."""
+        """A Keypad (1 or 2) is paired.
+
+        Without the cloud config, MQTT alone: a lock without keypad still
+        publishes keypadBatteryCritical=false and keypadMountingState=0 (seen
+        on Smart Lock Ultra 5.10.6), so only a mounting state or a low
+        keypad battery tell that one is there.
+        """
         if "keypadPaired" in self.config or "keypad2Paired" in self.config:
             return bool(
                 self.config.get("keypadPaired") or self.config.get("keypad2Paired")
             )
-        return self.mqtt_status.keypad_battery_critical is not None
+        return bool(
+            self.mqtt_status.keypad_mounting_state
+            or self.mqtt_status.keypad_battery_critical
+        )
 
     @property
     def has_fob(self) -> bool:
@@ -181,11 +238,16 @@ class NukiData:
         return bool(self.config.get("fobPaired"))
 
     def auth_name(self, auth_id: int | None, code_id: int | None) -> str | None:
-        """Resolve a device-level authorization (or keypad code) id to a name."""
+        """Resolve a device-level authorization (or keypad code) id to a name.
+
+        The people list of the options wins over the cloud names.
+        """
         if code_id:
             for auth in self.auths.values():
                 if auth.get("type") == 13 and auth.get("authId") == code_id:
                     return auth.get("name")
+        if auth_id and auth_id in self.auth_labels:
+            return self.auth_labels[auth_id].person
         if auth_id:
             for auth in self.auths.values():
                 if auth.get("type") != 13 and auth.get("authId") == auth_id:

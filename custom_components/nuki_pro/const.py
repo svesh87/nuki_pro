@@ -23,6 +23,18 @@ CONF_MQTT_TOPIC: Final = "mqtt_topic"
 CONF_SCAN_INTERVAL: Final = "scan_interval"
 CONF_ACTION_TRANSPORT: Final = "action_transport"
 CONF_AUTH_ENTITIES: Final = "auth_entities"
+# Lock entity of the same lock added through Matter (action channel "matter")
+CONF_MATTER_LOCK: Final = "matter_lock"
+# People list: one "authId = person, via" per line (models.parse_auth_labels)
+CONF_AUTH_LABELS: Final = "auth_labels"
+# Linked locks: other Nuki Pro entries unlocked on a trusted opening of this
+# one (two locks on one door)
+CONF_LINKED_LOCKS: Final = "linked_locks"
+# lockActionEvent actions that pass on: unlock and unlatch
+LINK_TRIGGER_ACTIONS: Final = frozenset({1, 3})
+# After a linked unlock, the openings of the target lock are not passed on
+# (no ping-pong between two locks linked both ways)
+LINK_LOOP_GUARD_SECONDS: Final = 10
 
 DEFAULT_MQTT_BASE_TOPIC: Final = "nuki"
 
@@ -49,6 +61,9 @@ class ActionTransport(StrEnum):
     AUTO = "auto"
     MQTT = "mqtt"
     WEB = "web"
+    # Through the lock entity of the same lock added to Matter: no cloud, and
+    # "Allow locking" over MQTT can stay off in the Nuki app
+    MATTER = "matter"
 
 
 class DeviceType(IntEnum):
@@ -96,6 +111,14 @@ WEB_LOCK_ACTIONS: Final[dict[LockAction, tuple[int, int]]] = {
     LockAction.FULL_LOCK: (2, 4),
 }
 
+# Matter: the lock services of the Matter entity (open = unlatch). Lock 'n'
+# Go and full lock have no Matter command.
+MATTER_LOCK_SERVICES: Final[dict[LockAction, str]] = {
+    LockAction.UNLOCK: "unlock",
+    LockAction.LOCK: "lock",
+    LockAction.UNLATCH: "open",
+}
+
 # Smartlock state (Web API state.state / MQTT state), lock device types
 LOCK_STATES: Final = {
     0: "uncalibrated",
@@ -111,6 +134,7 @@ LOCK_STATES: Final = {
     254: "motor_blocked",
     255: "undefined",
 }
+STATE_UNCALIBRATED: Final = 0
 STATE_LOCKED: Final = 1
 STATE_UNLOCKING: Final = 2
 STATE_UNLOCKED: Final = 3
@@ -121,6 +145,16 @@ STATE_UNLATCHING: Final = 7
 STATE_WRONG_CODE: Final = 224
 STATE_WRONG_FINGERPRINT: Final = 225
 STATE_MOTOR_BLOCKED: Final = 254
+# A linked lock in one of these states is already open: left alone
+LINK_SKIP_STATES: Final = frozenset(
+    {
+        STATE_UNLOCKING,
+        STATE_UNLOCKED,
+        STATE_UNLATCHED,
+        STATE_UNLOCKED_LNG,
+        STATE_UNLATCHING,
+    }
+)
 
 LOCK_MODES: Final = {
     0: "uninitialized",
@@ -190,6 +224,17 @@ EVENT_TYPES: Final = [
     "fob_no_action",
     "wrong_code",
     "wrong_fingerprint",
+    # A command from Home Assistant refused by the lock (reason, error_code)
+    "command_failed",
+]
+
+# Event types of the presses event entity: the lock button or the fob, set to
+# "no action" in the Nuki app, pressed 1 to 3 times (automation triggers)
+MAX_PRESSES: Final = 3
+PRESS_EVENT_TYPES: Final = [
+    f"{device}_press_{count}"
+    for device in ("button", "fob")
+    for count in range(1, MAX_PRESSES + 1)
 ]
 
 # Event types of the door sensor event entity

@@ -2,6 +2,7 @@
   "domain": "nuki_pro",
   "name": "Nuki Pro",
   "after_dependencies": [
+    "matter",
     "mqtt"
   ],
   "categories": [
@@ -12,13 +13,13 @@
   ],
   "config_flow": true,
   "dependencies": [],
-  "documentation": "https://github.com/msdevio/nuki_pro",
+  "documentation": "https://github.com/svesh87/nuki_pro",
   "integration_type": "device",
   "iot_class": "cloud_polling",
-  "issue_tracker": "https://github.com/msdevio/nuki_pro/issues",
+  "issue_tracker": "https://github.com/svesh87/nuki_pro/issues",
   "mqtt": [
     "nuki/+/deviceType"
   ],
   "requirements": [],
-  "version": "0.1.0"
+  "version": "0.1.0-sv.1"
 }

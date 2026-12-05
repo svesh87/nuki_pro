@@ -2,6 +2,9 @@
 
 * Activity (lock): every lock action with who did it and how, button or fob
   presses set to "no action", wrong keypad codes and fingerprints.
+* Presses (lock, MQTT only): the same "no action" presses as one event type
+  per device and press count (button_press_2, fob_press_1...), ready to use
+  as automation triggers.
 * Events (door sensor): door opened / closed, left open, status mismatch.
 """
 
@@ -11,7 +14,13 @@ from homeassistant.components.event import EventEntity
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .const import ACCESSORY_DOOR_SENSOR, DOOR_EVENT_TYPES, EVENT_TYPES
+from .const import (
+    ACCESSORY_DOOR_SENSOR,
+    DOOR_EVENT_TYPES,
+    EVENT_TYPES,
+    MAX_PRESSES,
+    PRESS_EVENT_TYPES,
+)
 from .coordinator import NukiProConfigEntry, NukiProCoordinator
 from .entity import NukiProEntity, async_add_dynamic_entities
 from .models import NukiActivity
@@ -31,6 +40,9 @@ async def async_setup_entry(
         entities: list[NukiProEntity] = []
         if coordinator.uid("activity") not in known:
             entities.append(NukiActivityEvent(coordinator))
+        if coordinator.uid("presses") not in known and coordinator.mqtt_topic:
+            # The presses come with the MQTT lockActionEvent only
+            entities.append(NukiPressEvent(coordinator))
         if (
             coordinator.uid("door_events") not in known
             and coordinator.data.has_door_sensor
@@ -68,6 +80,28 @@ class NukiActivityEvent(_NukiEventBase):
     def __init__(self, coordinator: NukiProCoordinator) -> None:
         """Create the entity on the lock device."""
         super().__init__(coordinator, "activity")
+
+
+class NukiPressEvent(_NukiEventBase):
+    """Fires button_press_N / fob_press_N for presses set to "no action"."""
+
+    _attr_translation_key = "presses"
+    _attr_event_types = PRESS_EVENT_TYPES
+
+    def __init__(self, coordinator: NukiProCoordinator) -> None:
+        """Create the entity on the lock device."""
+        super().__init__(coordinator, "presses")
+
+    @callback
+    def _handle_activity(self, activity: NukiActivity) -> None:
+        device = {"button_no_action": "button", "fob_no_action": "fob"}.get(
+            activity.event
+        )
+        presses = activity.presses
+        if device is None or presses is None or not 1 <= presses <= MAX_PRESSES:
+            return
+        self._trigger_event(f"{device}_press_{presses}", activity.as_dict())
+        self.async_write_ha_state()
 
 
 class NukiDoorEvent(_NukiEventBase):

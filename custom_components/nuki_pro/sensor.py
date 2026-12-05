@@ -64,6 +64,8 @@ def _activity_attributes(activity: NukiActivity | None) -> dict[str, Any]:
     return {
         "action": LOG_ACTIONS.get(activity.action, str(activity.action)),
         "trigger": activity.trigger,
+        "via": activity.via,
+        "trusted": activity.trusted,
         "source": activity.source,
         "auth_id": activity.auth_id,
         "timestamp": activity.timestamp.isoformat(),

@@ -1,0 +1,794 @@
+{
+  "device": {
+    "door_sensor": {
+      "name": "Датчик двери {lock}"
+    },
+    "keypad": {
+      "name": "Клавиатура {lock}"
+    },
+    "fob": {
+      "name": "Брелок {lock}"
+    }
+  },
+  "issues": {
+    "mqtt_unavailable": {
+      "title": "Nuki Pro: MQTT недоступен",
+      "description": "{name} настроен на работу через MQTT, но интеграция MQTT недоступна. Замок продолжает работать через Nuki Web. Настройте MQTT заново или отключите MQTT через «Перенастроить»."
+    }
+  },
+  "config": {
+    "flow_title": "{name}",
+    "step": {
+      "user": {
+        "title": "Токен Nuki Web",
+        "description": "Создайте токен API на {token_url} (меню API, создать токен). Отметьте разрешения на просмотр и управление замками, их использование, управление доступами и настройками и просмотр журнала активности.",
+        "data": {
+          "api_token": "Токен API"
+        },
+        "data_description": {
+          "api_token": "Токен даёт доступ к вашей учётной записи Nuki: держите его в секрете. Оставьте поле пустым, чтобы управлять замком только через локальный MQTT, без учётной записи Nuki."
+        }
+      },
+      "mqtt_only": {
+        "title": "Только локальный MQTT",
+        "description": "Замок работает только через MQTT: без учётной записи Nuki и без облака. Сначала включите MQTT в приложении Nuki и укажите свой брокер. Замки, найденные на брокере: {found}.",
+        "data": {
+          "mqtt_topic": "Топик замка"
+        },
+        "data_description": {
+          "mqtt_topic": "nuki/ и затем Nuki ID замка."
+        }
+      },
+      "select_lock": {
+        "title": "Выберите замок",
+        "data": {
+          "nuki_id": "Замок"
+        }
+      },
+      "mqtt_setup": {
+        "title": "Локальный MQTT (необязательно)",
+        "description": "MQTT необязателен и по умолчанию выключен: тогда всё идёт через Nuki Web с опросом каждые 30 с. С MQTT состояние приходит сразу, а команды замку не выходят за пределы вашей сети; сначала включите MQTT в приложении Nuki и укажите свой брокер. Замок, найденный на брокере: {detected}",
+        "data": {
+          "use_mqtt": "Использовать MQTT",
+          "mqtt_topic": "Топик замка"
+        },
+        "data_description": {
+          "mqtt_topic": "Обычно nuki/{nuki_id}."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Новый токен Nuki Web",
+        "description": "Токен {name} отклонён. Создайте новый на {token_url}.",
+        "data": {
+          "api_token": "Токен API"
+        }
+      },
+      "reconfigure": {
+        "title": "Перенастройка {name}",
+        "description": "Оставьте токен пустым, чтобы сохранить текущий.",
+        "data": {
+          "api_token": "Токен API",
+          "use_mqtt": "Использовать MQTT",
+          "mqtt_topic": "Топик замка"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Токен отклонён.",
+      "missing_scope": "У токена нет нужного разрешения.",
+      "cannot_connect": "Нет связи с Nuki Web.",
+      "unknown": "Непредвиденная ошибка.",
+      "no_devices": "В этой учётной записи нет замков.",
+      "mqtt_topic_no_id": "Топик должен заканчиваться 8-символьным Nuki ID (nuki/1A2B3C4D).",
+      "not_a_lock": "Это устройство Nuki не замок.",
+      "web_or_mqtt": "Без токена нужен MQTT.",
+      "lock_not_in_account": "Этого замка нет в этой учётной записи Nuki.",
+      "mqtt_no_data": "В этом топике ничего не получено: проверьте MQTT в приложении Nuki или снимите флажок MQTT.",
+      "mqtt_not_configured": "Интеграция MQTT не настроена."
+    },
+    "abort": {
+      "already_configured": "Этот замок уже настроен.",
+      "mqtt_not_configured": "Без токена замку нужен MQTT: сначала настройте интеграцию MQTT.",
+      "invalid_discovery_info": "Неверное сообщение обнаружения MQTT.",
+      "not_supported": "Это устройство Nuki не замок.",
+      "reauth_successful": "Токен обновлён.",
+      "reconfigure_successful": "Настройки обновлены."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Настройки Nuki Pro",
+        "data": {
+          "scan_interval": "Интервал опроса Nuki Web",
+          "action_transport": "Канал для команд замку",
+          "auth_entities": "Отдельный переключатель на каждого пользователя или код",
+          "matter_lock": "Объект замка Matter",
+          "auth_labels": "Люди (authId = человек, способ)",
+          "linked_locks": "Также отпирать при доверенном открытии"
+        },
+        "data_description": {
+          "scan_interval": "Оставьте пустым для автоматического выбора: 30 с или 300 с, пока MQTT на связи.",
+          "matter_lock": "Для канала Matter: тот же замок, добавленный через Matter.",
+          "auth_labels": "По строке на доступ, например 178887 = Алиса, брелок. Номера приходят с каждой командой замка (lockActionEvent) и у каждого замка свои. Если человека нет, напишите вместо него - (66368 = -, сайт). Важнее имён из облака; доверенными считаются только эти номера.",
+          "linked_locks": "Два замка на одной двери: когда этот замок отпирает или открывает защёлку человек из списка или кнопка на замке (не вручную и не через Matter/MQTT), отпереть и эти замки, каждый через свой канал. Их открытия в следующие 10 с обратно не передаются."
+        }
+      }
+    },
+    "error": {
+      "matter_lock_required": "Выберите объект замка Matter для канала Matter.",
+      "auth_labels_invalid": "Каждая строка должна иметь вид: authId = человек, способ."
+    }
+  },
+  "selector": {
+    "action_transport": {
+      "options": {
+        "auto": "Автоматически (MQTT, если на связи, иначе Nuki Web)",
+        "mqtt": "Только MQTT (локально)",
+        "web": "Только Nuki Web (облако)",
+        "matter": "Matter (через объект замка Matter)"
+      }
+    },
+    "transport": {
+      "options": {
+        "auto": "Автоматически (MQTT, если на связи, иначе Nuki Web)",
+        "mqtt": "Только MQTT (локально)",
+        "web": "Только Nuki Web (облако)",
+        "matter": "Matter (через объект замка Matter)"
+      }
+    },
+    "lock_action": {
+      "options": {
+        "unlock": "Отпереть",
+        "lock": "Запереть",
+        "unlatch": "Открыть защёлку",
+        "lock_n_go": "Lock 'n' Go",
+        "lock_n_go_unlatch": "Lock 'n' Go с открытием защёлки",
+        "full_lock": "Запереть полностью"
+      }
+    },
+    "weekdays": {
+      "options": {
+        "mon": "Понедельник",
+        "tue": "Вторник",
+        "wed": "Среда",
+        "thu": "Четверг",
+        "fri": "Пятница",
+        "sat": "Суббота",
+        "sun": "Воскресенье"
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "locked": {
+        "name": "Заперт"
+      },
+      "battery_critical": {
+        "name": "Батарея разряжена"
+      },
+      "tamper": {
+        "name": "Вскрытие"
+      },
+      "night_mode": {
+        "name": "Ночной режим активен"
+      },
+      "mqtt_connected": {
+        "name": "Подключение MQTT"
+      },
+      "server_connected": {
+        "name": "Подключение к серверу Nuki"
+      },
+      "web_api_connected": {
+        "name": "Подключение к Nuki Web"
+      },
+      "problem": {
+        "name": "Проблема"
+      }
+    },
+    "button": {
+      "lock_n_go": {
+        "name": "Lock 'n' Go"
+      },
+      "lock_n_go_unlatch": {
+        "name": "Lock 'n' Go с открытием защёлки"
+      },
+      "full_lock": {
+        "name": "Запереть полностью"
+      },
+      "refresh": {
+        "name": "Обновить"
+      }
+    },
+    "event": {
+      "activity": {
+        "name": "Активность",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "unlock": "Отпирание",
+              "lock": "Запирание",
+              "unlatch": "Открытие защёлки",
+              "lock_n_go": "Lock 'n' Go",
+              "lock_n_go_unlatch": "Lock 'n' Go с открытием защёлки",
+              "full_lock": "Полное запирание",
+              "button_no_action": "Нажата кнопка (действие не задано)",
+              "fob_no_action": "Нажат брелок (действие не задано)",
+              "wrong_code": "Неверный код клавиатуры",
+              "wrong_fingerprint": "Отпечаток пальца отклонён",
+              "command_failed": "Команда отклонена"
+            }
+          }
+        }
+      },
+      "presses": {
+        "name": "Нажатия кнопки и брелока",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "button_press_1": "Кнопка нажата один раз",
+              "button_press_2": "Кнопка нажата дважды",
+              "button_press_3": "Кнопка нажата 3 раза",
+              "fob_press_1": "Брелок нажат один раз",
+              "fob_press_2": "Брелок нажат дважды",
+              "fob_press_3": "Брелок нажат 3 раза"
+            }
+          }
+        }
+      },
+      "door_events": {
+        "name": "События",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "door_opened": "Дверь открыта",
+              "door_closed": "Дверь закрыта",
+              "door_ajar_warning": "Дверь оставлена открытой",
+              "door_status_mismatch": "Несоответствие состояния двери",
+              "door_sensor_jammed": "Датчик двери заклинило"
+            }
+          }
+        }
+      }
+    },
+    "number": {
+      "auto_lock_timeout": {
+        "name": "Задержка автозапирания"
+      }
+    },
+    "select": {
+      "single_button_press_action": {
+        "name": "Одиночное нажатие кнопки",
+        "state": {
+          "no_action": "Нет действия",
+          "intelligent": "Умный режим",
+          "unlock": "Отпереть",
+          "lock": "Запереть",
+          "unlatch": "Открыть защёлку",
+          "lock_n_go": "Lock 'n' Go",
+          "show_status": "Показать состояние"
+        }
+      },
+      "double_button_press_action": {
+        "name": "Двойное нажатие кнопки",
+        "state": {
+          "no_action": "Нет действия",
+          "intelligent": "Умный режим",
+          "unlock": "Отпереть",
+          "lock": "Запереть",
+          "unlatch": "Открыть защёлку",
+          "lock_n_go": "Lock 'n' Go",
+          "show_status": "Показать состояние"
+        }
+      },
+      "motor_speed": {
+        "name": "Скорость мотора",
+        "state": {
+          "standard": "Обычная",
+          "fast": "Быстрая",
+          "slow": "Медленная"
+        }
+      },
+      "lng_timeout": {
+        "name": "Задержка Lock 'n' Go",
+        "state": {
+          "5": "5 с",
+          "10": "10 с",
+          "15": "15 с",
+          "20": "20 с",
+          "30": "30 с",
+          "45": "45 с",
+          "60": "60 с"
+        }
+      },
+      "unlatch_duration": {
+        "name": "Длительность открытия защёлки",
+        "state": {
+          "1": "1 с",
+          "3": "3 с",
+          "5": "5 с",
+          "7": "7 с",
+          "10": "10 с",
+          "15": "15 с",
+          "20": "20 с",
+          "30": "30 с"
+        }
+      },
+      "fob_action_1": {
+        "name": "Одиночное нажатие",
+        "state": {
+          "none": "Нет",
+          "unlock": "Отпереть",
+          "lock": "Запереть",
+          "lock_n_go": "Lock 'n' Go",
+          "intelligent": "Умный режим"
+        }
+      },
+      "fob_action_2": {
+        "name": "Двойное нажатие",
+        "state": {
+          "none": "Нет",
+          "unlock": "Отпереть",
+          "lock": "Запереть",
+          "lock_n_go": "Lock 'n' Go",
+          "intelligent": "Умный режим"
+        }
+      },
+      "fob_action_3": {
+        "name": "Тройное нажатие",
+        "state": {
+          "none": "Нет",
+          "unlock": "Отпереть",
+          "lock": "Запереть",
+          "lock_n_go": "Lock 'n' Go",
+          "intelligent": "Умный режим"
+        }
+      },
+      "advertising_mode": {
+        "name": "Режим объявлений Bluetooth",
+        "state": {
+          "automatic": "Автоматически",
+          "normal": "Обычный",
+          "slow": "Медленный",
+          "slowest": "Самый медленный"
+        }
+      },
+      "battery_type": {
+        "name": "Тип батарей",
+        "state": {
+          "alkali": "Щелочные",
+          "accumulator": "Аккумуляторы",
+          "lithium": "Литиевые"
+        }
+      }
+    },
+    "sensor": {
+      "lock_state": {
+        "name": "Состояние замка",
+        "state": {
+          "uncalibrated": "Не откалиброван",
+          "locked": "Заперт",
+          "unlocking": "Отпирается",
+          "unlocked": "Отперт",
+          "locking": "Запирается",
+          "unlatched": "Защёлка открыта",
+          "unlocked_lock_n_go": "Отперт (Lock 'n' Go)",
+          "unlatching": "Открывается защёлка",
+          "error_wrong_entry_code": "Неверный код",
+          "error_wrong_fingerprint": "Неверный отпечаток пальца",
+          "motor_blocked": "Мотор заблокирован",
+          "undefined": "Не определено"
+        }
+      },
+      "lock_mode": {
+        "name": "Режим",
+        "state": {
+          "uninitialized": "Не инициализирован",
+          "pairing": "Сопряжение",
+          "door": "Дверной режим",
+          "continuous": "Непрерывный режим",
+          "maintenance": "Обслуживание",
+          "off_door_charging": "Заряжается (снят с двери)"
+        }
+      },
+      "door_state": {
+        "name": "Состояние",
+        "state": {
+          "unavailable": "Недоступен",
+          "deactivated": "Отключён",
+          "closed": "Закрыта",
+          "opened": "Открыта",
+          "unknown": "Неизвестно",
+          "calibrating": "Калибровка",
+          "uncalibrated": "Не откалиброван",
+          "removed": "Снят (вскрытие)"
+        }
+      },
+      "door_security_state": {
+        "name": "Безопасность двери",
+        "state": {
+          "closed_and_locked": "Закрыта и заперта",
+          "closed_and_unlocked": "Закрыта, не заперта",
+          "open": "Открыта"
+        }
+      },
+      "last_user": {
+        "name": "Последний пользователь",
+        "state_attributes": {
+          "action": {
+            "name": "Действие"
+          },
+          "trigger": {
+            "name": "Триггер"
+          },
+          "source": {
+            "name": "Источник"
+          },
+          "auth_id": {
+            "name": "ID доступа"
+          },
+          "timestamp": {
+            "name": "Время"
+          },
+          "origin": {
+            "name": "Получено через"
+          },
+          "presses": {
+            "name": "Нажатия"
+          }
+        }
+      },
+      "last_unlock_user": {
+        "name": "Кто последним отпер",
+        "state_attributes": {
+          "action": {
+            "name": "Действие"
+          },
+          "trigger": {
+            "name": "Триггер"
+          },
+          "source": {
+            "name": "Источник"
+          },
+          "auth_id": {
+            "name": "ID доступа"
+          },
+          "timestamp": {
+            "name": "Время"
+          },
+          "origin": {
+            "name": "Получено через"
+          },
+          "presses": {
+            "name": "Нажатия"
+          }
+        }
+      },
+      "last_unlatch_user": {
+        "name": "Кто последним открыл защёлку",
+        "state_attributes": {
+          "action": {
+            "name": "Действие"
+          },
+          "trigger": {
+            "name": "Триггер"
+          },
+          "source": {
+            "name": "Источник"
+          },
+          "auth_id": {
+            "name": "ID доступа"
+          },
+          "timestamp": {
+            "name": "Время"
+          },
+          "origin": {
+            "name": "Получено через"
+          },
+          "presses": {
+            "name": "Нажатия"
+          }
+        }
+      },
+      "last_lock_user": {
+        "name": "Кто последним запер",
+        "state_attributes": {
+          "action": {
+            "name": "Действие"
+          },
+          "trigger": {
+            "name": "Триггер"
+          },
+          "source": {
+            "name": "Источник"
+          },
+          "auth_id": {
+            "name": "ID доступа"
+          },
+          "timestamp": {
+            "name": "Время"
+          },
+          "origin": {
+            "name": "Получено через"
+          },
+          "presses": {
+            "name": "Нажатия"
+          }
+        }
+      },
+      "last_action": {
+        "name": "Последнее действие",
+        "state": {
+          "unlock": "Отпирание",
+          "lock": "Запирание",
+          "unlatch": "Открытие защёлки",
+          "lock_n_go": "Lock 'n' Go",
+          "lock_n_go_unlatch": "Lock 'n' Go с открытием защёлки",
+          "full_lock": "Полное запирание"
+        },
+        "state_attributes": {
+          "action": {
+            "name": "Действие"
+          },
+          "trigger": {
+            "name": "Триггер"
+          },
+          "source": {
+            "name": "Источник"
+          },
+          "auth_id": {
+            "name": "ID доступа"
+          },
+          "timestamp": {
+            "name": "Время"
+          },
+          "origin": {
+            "name": "Получено через"
+          },
+          "presses": {
+            "name": "Нажатия"
+          }
+        }
+      },
+      "last_action_trigger": {
+        "name": "Триггер последнего действия",
+        "state": {
+          "system": "Система / Bluetooth",
+          "manual": "Вручную",
+          "button": "Кнопка",
+          "automatic": "Автоматически",
+          "web": "Nuki Web",
+          "app": "Приложение",
+          "auto_lock": "Автозапирание",
+          "accessory": "Аксессуар",
+          "keypad": "Клавиатура",
+          "keypad_error": "Ошибка клавиатуры",
+          "nuki_mode": "Режим Nuki",
+          "homekit_matter": "HomeKit / Matter",
+          "mqtt": "MQTT"
+        }
+      },
+      "last_action_time": {
+        "name": "Время последнего действия"
+      },
+      "firmware": {
+        "name": "Прошивка"
+      },
+      "server_state": {
+        "name": "Состояние сервера Nuki",
+        "state": {
+          "ok": "OK",
+          "unregistered": "Не зарегистрирован",
+          "auth_uuid_invalid": "Неверный UUID доступа",
+          "auth_invalid": "Неверный доступ",
+          "offline": "Не в сети"
+        }
+      },
+      "keypad_mounting_state": {
+        "name": "Крепление",
+        "state": {
+          "unknown": "Неизвестно",
+          "mounted": "Закреплена",
+          "moved": "Сдвинута",
+          "error": "Ошибка (защита от кражи)"
+        }
+      }
+    },
+    "switch": {
+      "auto_lock": {
+        "name": "Автозапирание"
+      },
+      "button_enabled": {
+        "name": "Кнопка включена"
+      },
+      "led_enabled": {
+        "name": "Светодиод включён"
+      },
+      "auto_update": {
+        "name": "Автоматические обновления"
+      },
+      "slow_speed_night_mode": {
+        "name": "Медленная скорость в ночном режиме"
+      },
+      "pairing_enabled": {
+        "name": "Сопряжение кнопкой"
+      },
+      "detached_cylinder": {
+        "name": "Отсоединённый цилиндр"
+      },
+      "lift_up_handle": {
+        "name": "Подъём ручки"
+      },
+      "automatic_battery_type_detection": {
+        "name": "Автоопределение типа батарей"
+      },
+      "authorization": {
+        "name": "Доступ {name}"
+      }
+    }
+  },
+  "exceptions": {
+    "web_api_required": {
+      "message": "Для этого действия нужен токен Nuki Web."
+    },
+    "auth_failed": {
+      "message": "Токен Nuki Web отклонён; обновите его."
+    },
+    "web_api_error": {
+      "message": "Ошибка Nuki Web: {error}"
+    },
+    "mqtt_unavailable": {
+      "message": "Интеграция MQTT недоступна."
+    },
+    "matter_lock_missing": {
+      "message": "В настройках интеграции не выбран объект замка Matter."
+    },
+    "matter_unsupported_action": {
+      "message": "В Matter нет команды для {action}."
+    },
+    "mqtt_offline": {
+      "message": "Замок недоступен по MQTT."
+    },
+    "mqtt_no_response": {
+      "message": "Замок не ответил на команду MQTT."
+    },
+    "mqtt_command_failed": {
+      "message": "Замок отклонил команду: {reason} (код {code})."
+    },
+    "settings_unknown": {
+      "message": "Настройки ещё не загружены: дождитесь первого чтения из Nuki Web."
+    },
+    "authorization_not_found": {
+      "message": "Нет доступа с именем или id «{authorization}»."
+    },
+    "authorization_ambiguous": {
+      "message": "Несколько доступов называются «{authorization}»: укажите id."
+    },
+    "code_not_keypad": {
+      "message": "Код есть только у кодов клавиатуры."
+    },
+    "nothing_to_update": {
+      "message": "Нечего обновлять."
+    }
+  },
+  "services": {
+    "lock_action": {
+      "name": "Команда замку",
+      "description": "Выполняет команду замка Nuki (Lock 'n' Go, запереть полностью...).",
+      "fields": {
+        "action": {
+          "name": "Действие",
+          "description": "Какое действие выполнить."
+        },
+        "transport": {
+          "name": "Канал",
+          "description": "Принудительно MQTT или Nuki Web; по умолчанию автоматически."
+        }
+      }
+    },
+    "create_keypad_code": {
+      "name": "Создать код клавиатуры",
+      "description": "Добавляет код клавиатуры, при необходимости с ограничениями по времени.",
+      "fields": {
+        "name": {
+          "name": "Имя",
+          "description": "Показывается в журнале (не более 32 символов)."
+        },
+        "code": {
+          "name": "Код",
+          "description": "6 цифр от 1 до 9, не начиная с 12."
+        },
+        "allowed_from_date": {
+          "name": "Действует с",
+          "description": "Первый день и время, когда доступ работает."
+        },
+        "allowed_until_date": {
+          "name": "Действует до",
+          "description": "Последний день и время, когда доступ работает."
+        },
+        "allowed_weekdays": {
+          "name": "Дни недели",
+          "description": "Оставьте пустым для всех дней."
+        },
+        "allowed_from_time": {
+          "name": "Ежедневно с",
+          "description": "Начало ежедневного интервала."
+        },
+        "allowed_until_time": {
+          "name": "Ежедневно до",
+          "description": "Конец ежедневного интервала."
+        }
+      }
+    },
+    "update_authorization": {
+      "name": "Изменить доступ",
+      "description": "Переименовывает, включает или отключает, ограничивает доступ пользователя, брелока или кода клавиатуры или меняет его код.",
+      "fields": {
+        "authorization": {
+          "name": "Доступ",
+          "description": "Имя или id (см. атрибуты переключателей «Доступ»)."
+        },
+        "name": {
+          "name": "Новое имя",
+          "description": "Новое имя (не более 32 символов)."
+        },
+        "enabled": {
+          "name": "Включён",
+          "description": "Включить или отключить доступ."
+        },
+        "remote_allowed": {
+          "name": "Удалённый доступ",
+          "description": "Разрешить использование на расстоянии (пользователи приложения)."
+        },
+        "code": {
+          "name": "Новый код",
+          "description": "6 цифр от 1 до 9, не начиная с 12."
+        },
+        "allowed_from_date": {
+          "name": "Действует с",
+          "description": "Первый день и время, когда доступ работает."
+        },
+        "allowed_until_date": {
+          "name": "Действует до",
+          "description": "Последний день и время, когда доступ работает."
+        },
+        "allowed_weekdays": {
+          "name": "Дни недели",
+          "description": "Оставьте пустым для всех дней."
+        },
+        "allowed_from_time": {
+          "name": "Ежедневно с",
+          "description": "Начало ежедневного интервала."
+        },
+        "allowed_until_time": {
+          "name": "Ежедневно до",
+          "description": "Конец ежедневного интервала."
+        }
+      }
+    },
+    "delete_authorization": {
+      "name": "Удалить доступ",
+      "description": "Удаляет пользователя, брелок или код клавиатуры.",
+      "fields": {
+        "authorization": {
+          "name": "Доступ",
+          "description": "Имя или id."
+        }
+      }
+    },
+    "get_authorizations": {
+      "name": "Список доступов",
+      "description": "Возвращает пользователей, брелоки и коды клавиатуры (без самих кодов)."
+    },
+    "get_logs": {
+      "name": "Прочитать журнал активности",
+      "description": "Возвращает последние записи журнала из Nuki Web.",
+      "fields": {
+        "limit": {
+          "name": "Записи",
+          "description": "Количество записей (от 1 до 50)."
+        }
+      }
+    }
+  }
+}

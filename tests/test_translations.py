@@ -10,7 +10,7 @@ import pytest
 
 INTEGRATION = Path(__file__).parent.parent / "custom_components" / "nuki_pro"
 TRANSLATIONS = INTEGRATION / "translations"
-LANGUAGES = ["en", "fr", "de", "es", "nl", "it"]
+LANGUAGES = ["en", "fr", "de", "es", "nl", "it", "ru"]
 PLACEHOLDER = re.compile(r"\{\w+\}")
 
 

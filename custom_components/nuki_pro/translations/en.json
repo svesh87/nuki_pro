@@ -26,7 +26,17 @@
           "api_token": "API token"
         },
         "data_description": {
-          "api_token": "The token gives access to your Nuki account: keep it secret."
+          "api_token": "The token gives access to your Nuki account: keep it secret. Leave it empty to run the lock over local MQTT only, without a Nuki account."
+        }
+      },
+      "mqtt_only": {
+        "title": "Local MQTT only",
+        "description": "The lock runs over MQTT only: no Nuki account, no cloud. Enable MQTT in the Nuki app with your broker first. Locks found on the broker: {found}.",
+        "data": {
+          "mqtt_topic": "Lock topic"
+        },
+        "data_description": {
+          "mqtt_topic": "nuki/ followed by the Nuki ID of the lock."
         }
       },
       "select_lock": {
@@ -69,12 +79,16 @@
       "cannot_connect": "Cannot reach the Nuki Web API.",
       "unknown": "Unexpected error.",
       "no_devices": "No smart lock on this account.",
+      "mqtt_topic_no_id": "The topic must end with the 8-character Nuki ID (nuki/1A2B3C4D).",
+      "not_a_lock": "This Nuki device is not a smart lock.",
+      "web_or_mqtt": "Without a token, MQTT is required.",
       "lock_not_in_account": "This lock is not on this Nuki account.",
       "mqtt_no_data": "Nothing received on this topic: check MQTT in the Nuki app, or untick MQTT.",
       "mqtt_not_configured": "The MQTT integration is not set up."
     },
     "abort": {
       "already_configured": "This lock is already configured.",
+      "mqtt_not_configured": "Without a token the lock needs MQTT: set up the MQTT integration first.",
       "invalid_discovery_info": "Invalid MQTT discovery message.",
       "not_supported": "This Nuki device is not a smart lock.",
       "reauth_successful": "Token updated.",
@@ -88,12 +102,22 @@
         "data": {
           "scan_interval": "Web API polling interval",
           "action_transport": "Channel for lock actions",
-          "auth_entities": "One switch per user or code"
+          "auth_entities": "One switch per user or code",
+          "matter_lock": "Matter lock entity",
+          "auth_labels": "People (authId = person, via)",
+          "linked_locks": "Also unlock on a trusted opening"
         },
         "data_description": {
-          "scan_interval": "Leave empty for automatic: 30 s, or 300 s while MQTT is online."
+          "scan_interval": "Leave empty for automatic: 30 s, or 300 s while MQTT is online.",
+          "matter_lock": "For the Matter channel: the same lock added through Matter.",
+          "auth_labels": "One line per authorization, e.g. 178887 = Alice, fob. The ids come with each lock action (lockActionEvent) and differ from lock to lock. Write - as the person for nobody (66368 = -, web). Wins over the cloud names; only these ids count as trusted.",
+          "linked_locks": "Two locks on one door: when this one is unlocked or unlatched by a person of the list or its button (not by hand, not by Matter/MQTT), unlock these too, each through its own channel. Their openings in the next 10 s are not passed back."
         }
       }
+    },
+    "error": {
+      "matter_lock_required": "Choose the Matter lock entity for the Matter channel.",
+      "auth_labels_invalid": "Each line must read: authId = person, via."
     }
   },
   "selector": {
@@ -101,14 +125,16 @@
       "options": {
         "auto": "Automatic (MQTT when online, else Web API)",
         "mqtt": "MQTT only (local)",
-        "web": "Web API only (cloud)"
+        "web": "Web API only (cloud)",
+        "matter": "Matter (through the Matter lock entity)"
       }
     },
     "transport": {
       "options": {
         "auto": "Automatic (MQTT when online, else Web API)",
         "mqtt": "MQTT only (local)",
-        "web": "Web API only (cloud)"
+        "web": "Web API only (cloud)",
+        "matter": "Matter (through the Matter lock entity)"
       }
     },
     "lock_action": {
@@ -155,6 +181,9 @@
       },
       "web_api_connected": {
         "name": "Web API connection"
+      },
+      "problem": {
+        "name": "Problem"
       }
     },
     "button": {
@@ -186,7 +215,23 @@
               "button_no_action": "Button pressed (no action set)",
               "fob_no_action": "Fob pressed (no action set)",
               "wrong_code": "Wrong keypad code",
-              "wrong_fingerprint": "Fingerprint rejected"
+              "wrong_fingerprint": "Fingerprint rejected",
+              "command_failed": "Command refused"
+            }
+          }
+        }
+      },
+      "presses": {
+        "name": "Button and fob presses",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "button_press_1": "Button pressed once",
+              "button_press_2": "Button pressed twice",
+              "button_press_3": "Button pressed 3 times",
+              "fob_press_1": "Fob pressed once",
+              "fob_press_2": "Fob pressed twice",
+              "fob_press_3": "Fob pressed 3 times"
             }
           }
         }
@@ -594,6 +639,12 @@
     },
     "mqtt_unavailable": {
       "message": "The MQTT integration is not available."
+    },
+    "matter_lock_missing": {
+      "message": "No Matter lock entity is set in the integration options."
+    },
+    "matter_unsupported_action": {
+      "message": "Matter has no command for {action}."
     },
     "mqtt_offline": {
       "message": "The lock is not reachable over MQTT."

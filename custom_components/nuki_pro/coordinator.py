@@ -1,10 +1,13 @@
 """Coordinator merging the Nuki Web API (cloud) and the Nuki MQTT API (local).
 
-* Web API (required): polled for the state (when MQTT is not online), the
+* Web API (optional): polled for the state (when MQTT is not online), the
   settings, the authorizations and the activity log; used for setting and
   authorization changes, and for lock actions when MQTT is not available.
-* MQTT API (optional): pushes the live state and lock events, and runs lock
-  actions on the local network. While MQTT is online its values win.
+* MQTT API (optional, required without a token): pushes the live state and
+  lock events, and runs lock actions on the local network. While MQTT is
+  online its values win.
+* Matter (optional, actions only): lock actions through the lock entity of
+  the same lock added to Matter. The state still comes from MQTT / the cloud.
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ from typing import Any
 
 from homeassistant.components import mqtt
 from homeassistant.components.mqtt.models import ReceiveMessage
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import (
     ConfigEntryAuthFailed,
@@ -51,7 +54,10 @@ from .const import (
     CONF_ACTION_TRANSPORT,
     CONF_API_TOKEN,
     CONF_AUTH_ENTITIES,
+    CONF_AUTH_LABELS,
     CONF_DEVICE_TYPE,
+    CONF_LINKED_LOCKS,
+    CONF_MATTER_LOCK,
     CONF_MQTT_TOPIC,
     CONF_NUKI_ID,
     CONF_SCAN_INTERVAL,
@@ -63,6 +69,9 @@ from .const import (
     DOOR_CLOSED,
     DOOR_OPENED,
     EVENT_TYPES,
+    LINK_LOOP_GUARD_SECONDS,
+    LINK_SKIP_STATES,
+    LINK_TRIGGER_ACTIONS,
     LOCK_ACTIVITY_LOG_ACTIONS,
     LOG_ACTIONS,
     LOG_SOURCES,
@@ -72,6 +81,7 @@ from .const import (
     LOGS_LIMIT,
     LOGS_REFRESH_EVERY,
     MANUFACTURER,
+    MATTER_LOCK_SERVICES,
     PRODUCT_VARIANTS,
     STATE_WRONG_CODE,
     STATE_WRONG_FINGERPRINT,
@@ -81,7 +91,7 @@ from .const import (
     DeviceType,
     LockAction,
 )
-from .models import NukiActivity, NukiData, NukiStatus
+from .models import NukiActivity, NukiData, NukiStatus, parse_auth_labels
 from .mqtt_api import (
     COMMAND_ERRORS,
     COMMAND_EXPIRY_SECONDS,
@@ -98,6 +108,8 @@ from .mqtt_api import (
     TOPIC_LOCK_ACTION_EVENT,
     TOPIC_NAME,
     TOPIC_SERVER_CONNECTED,
+    TRIGGER_BUTTON,
+    TRIGGER_SYSTEM,
     parse_bool,
     parse_command_response,
     parse_int,
@@ -207,6 +219,10 @@ class NukiProCoordinator(DataUpdateCoordinator[NukiData]):
         self.action_transport = ActionTransport(
             options.get(CONF_ACTION_TRANSPORT, ActionTransport.AUTO)
         )
+        self.matter_lock: str | None = options.get(CONF_MATTER_LOCK)
+        self.linked_locks: list[str] = list(options.get(CONF_LINKED_LOCKS, []))
+        # Until then, openings of this lock are not passed to linked locks
+        self._link_guard_until = 0.0
         self.auth_entities_enabled: bool = options.get(CONF_AUTH_ENTITIES, True)
         # Without a user choice the interval follows the MQTT state: 30 s
         # while the Web API is the only live source, 300 s with MQTT online
@@ -224,6 +240,13 @@ class NukiProCoordinator(DataUpdateCoordinator[NukiData]):
         )
         self.data.extra["mqtt_enabled"] = self.mqtt_topic is not None
         self.data.extra["web_enabled"] = self.web is not None
+        try:
+            self.data.auth_labels = parse_auth_labels(options.get(CONF_AUTH_LABELS, ""))
+        except ValueError as err:
+            # The options flow validates the list: only a hand-edited entry
+            LOGGER.warning(
+                "Ignoring the people list of %s: bad line %s", entry.title, err
+            )
         # Device registry id of the lock, parent of the accessory devices
         self.lock_device_id: str | None = None
 
@@ -595,18 +618,29 @@ class NukiProCoordinator(DataUpdateCoordinator[NukiData]):
         trigger = (
             MQTT_TRIGGERS.get(event.trigger) if event.trigger is not None else None
         )
+        if event.code_id:
+            trigger = "keypad"
+        label = (
+            self.data.auth_labels.get(event.auth_id)
+            if event.trigger == TRIGGER_SYSTEM and not event.code_id and event.auth_id
+            else None
+        )
         activity = NukiActivity(
             action=event.action,
             timestamp=dt_util.utcnow(),
             origin="mqtt",
             event=LOG_ACTIONS.get(event.action, f"action_{event.action}"),
-            trigger="keypad" if event.code_id else trigger,
+            trigger=trigger,
             user=self.data.auth_name(event.auth_id, event.code_id),
             auth_id=event.auth_id,
             code_id=event.code_id,
             source=event.keypad_source,
             auto_unlock=event.auto_unlock,
             presses=event.presses,
+            via=(label.via if label else None) or trigger,
+            # The lock button, or a device of the people list (app, fob,
+            # web): never a manual turn, a Matter/MQTT command, an unknown id
+            trusted=event.trigger == TRIGGER_BUTTON or label is not None,
         )
         if event.action not in LOCK_ACTIVITY_LOG_ACTIONS:
             # Button or fob press set to "no action": an event only
@@ -620,6 +654,68 @@ class NukiProCoordinator(DataUpdateCoordinator[NukiData]):
         self._fire_activity(activity)
         self._logs_dirty = True
         self._schedule_refreshes(REFRESH_AFTER_MQTT_EVENT)
+        if activity.trusted and event.action in LINK_TRIGGER_ACTIONS:
+            self._unlock_linked_locks(activity)
+
+    # Linked locks ------------------------------------------------------------
+
+    @callback
+    def _unlock_linked_locks(self, activity: NukiActivity) -> None:
+        """A trusted opening: unlock the linked locks that are still locked.
+
+        Each target goes through its own action channel (Matter, MQTT, Web).
+        Its own openings in the next seconds are not passed on, so two locks
+        linked both ways do not trigger each other.
+        """
+        if not self.linked_locks:
+            return
+        now = time.monotonic()
+        if now < self._link_guard_until:
+            LOGGER.debug(
+                "Nuki %s was opened by a linked lock: not passed on", self.nuki_id
+            )
+            return
+        for entry_id in self.linked_locks:
+            entry = self.hass.config_entries.async_get_entry(entry_id)
+            if (
+                entry is None
+                or entry.domain != DOMAIN
+                or entry.state is not ConfigEntryState.LOADED
+            ):
+                LOGGER.warning(
+                    "Linked lock %s of %s is not loaded",
+                    entry_id,
+                    self.config_entry.title,
+                )
+                continue
+            target: NukiProCoordinator = entry.runtime_data
+            if target.data.status.state in LINK_SKIP_STATES:
+                LOGGER.debug("Linked lock %s is already open", entry.title)
+                continue
+            target._link_guard_until = now + LINK_LOOP_GUARD_SECONDS
+            LOGGER.info(
+                "%s opened by %s (%s): unlocking %s",
+                self.config_entry.title,
+                activity.user or "-",
+                activity.via,
+                entry.title,
+            )
+            self.config_entry.async_create_background_task(
+                self.hass,
+                target._async_linked_unlock(self.config_entry.title),
+                f"{DOMAIN} linked unlock {target.nuki_id}",
+            )
+
+    async def _async_linked_unlock(self, source: str) -> None:
+        try:
+            await self.async_lock_action(LockAction.UNLOCK)
+        except HomeAssistantError as err:
+            LOGGER.warning(
+                "Could not unlock %s after %s opened: %s",
+                self.config_entry.title,
+                source,
+                err,
+            )
 
     @callback
     def _fire_error_activity(self, state: int) -> None:
@@ -680,6 +776,9 @@ class NukiProCoordinator(DataUpdateCoordinator[NukiData]):
             finally:
                 self._command_waiters.remove(waiter)
         if code != COMMAND_SUCCESS:
+            self._fire_command_failed(
+                action, COMMAND_ERRORS.get(code, "?"), f"0x{code:02X}"
+            )
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
                 translation_key="mqtt_command_failed",
@@ -886,12 +985,16 @@ class NukiProCoordinator(DataUpdateCoordinator[NukiData]):
             event = "wrong_fingerprint"
         elif state in (224, 226) or trigger == 253:
             event = "wrong_code"
+        trigger_name = LOG_TRIGGERS.get(trigger) if trigger is not None else None
+        # The log carries the cloud authorization id, not the lock's one: the
+        # people list cannot be applied, the person comes with the log line
         return NukiActivity(
             action=action,
             timestamp=timestamp,
             origin="web",
             event=event,
-            trigger=LOG_TRIGGERS.get(trigger) if trigger is not None else None,
+            trigger=trigger_name,
+            via=trigger_name,
             user=entry.get("name") or None,
             source=LOG_SOURCES.get(entry.get("source") or 0),
             completion=LOG_STATES.get(state) if state is not None else None,
@@ -922,8 +1025,19 @@ class NukiProCoordinator(DataUpdateCoordinator[NukiData]):
     async def async_lock_action(
         self, action: LockAction, transport: ActionTransport | None = None
     ) -> None:
-        """Run a lock action, locally over MQTT when possible."""
+        """Run a lock action, locally over MQTT when possible.
+
+        With the Matter channel as the default, an action Matter cannot run
+        (Lock 'n' Go, full lock) takes the automatic path instead; asked for
+        explicitly, it is an error.
+        """
+        explicit = transport is not None
         transport = transport or self.action_transport
+        if transport is ActionTransport.MATTER:
+            if explicit or action in MATTER_LOCK_SERVICES:
+                await self._async_matter_action(action)
+                return
+            transport = ActionTransport.AUTO
         if transport is ActionTransport.MQTT and not self.data.mqtt_online:
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="mqtt_offline"
@@ -954,6 +1068,44 @@ class NukiProCoordinator(DataUpdateCoordinator[NukiData]):
             raise self._web_error(err) from err
         self._logs_dirty = True
         self._schedule_refreshes(REFRESH_AFTER_ACTION)
+
+    async def _async_matter_action(self, action: LockAction) -> None:
+        """Call the lock service of the Matter entity of this lock."""
+        if not self.matter_lock:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="matter_lock_missing"
+            )
+        if (service := MATTER_LOCK_SERVICES.get(action)) is None:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="matter_unsupported_action",
+                translation_placeholders={"action": action.value},
+            )
+        try:
+            await self.hass.services.async_call(
+                "lock", service, {"entity_id": self.matter_lock}, blocking=True
+            )
+        except HomeAssistantError as err:
+            self._fire_command_failed(action, str(err) or type(err).__name__, None)
+            raise
+        self._logs_dirty = True
+        self._schedule_refreshes(REFRESH_AFTER_ACTION)
+
+    @callback
+    def _fire_command_failed(
+        self, action: LockAction, reason: str, code: str | None
+    ) -> None:
+        """A command sent from Home Assistant was refused or failed."""
+        self._fire_activity(
+            NukiActivity(
+                action=MQTT_LOCK_ACTIONS[action],
+                timestamp=dt_util.utcnow(),
+                origin="mqtt",
+                event="command_failed",
+                completion=reason,
+                error_code=code,
+            )
+        )
 
     async def async_set_setting(self, section: str, field: str, value: Any) -> None:
         """Change one field of the config or advanced config.
