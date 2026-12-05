@@ -64,11 +64,18 @@ class _NukiEventBase(NukiProEntity, EventEntity):
         )
 
     @callback
+    def _fire(self, event_type: str, activity: NukiActivity) -> None:
+        # A person tied to an HA user: the logbook shows the event as theirs
+        if (context := self.coordinator.recent_user_context()) is not None:
+            self.async_set_context(context)
+        self._trigger_event(event_type, activity.as_dict())
+        self.async_write_ha_state()
+
+    @callback
     def _handle_activity(self, activity: NukiActivity) -> None:
         if activity.event not in self.event_types:
             return
-        self._trigger_event(activity.event, activity.as_dict())
-        self.async_write_ha_state()
+        self._fire(activity.event, activity)
 
 
 class NukiActivityEvent(_NukiEventBase):
@@ -100,8 +107,7 @@ class NukiPressEvent(_NukiEventBase):
         presses = activity.presses
         if device is None or presses is None or not 1 <= presses <= MAX_PRESSES:
             return
-        self._trigger_event(f"{device}_press_{presses}", activity.as_dict())
-        self.async_write_ha_state()
+        self._fire(f"{device}_press_{presses}", activity)
 
 
 class NukiDoorEvent(_NukiEventBase):

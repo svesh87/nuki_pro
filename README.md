@@ -13,7 +13,9 @@
 > - **No token needed**: leave the token empty and the lock runs on its local MQTT API only (no Nuki account, no cloud).
 > - **Matter as the action channel**: lock, unlock and open go through the lock entity of the same lock added to Matter, so "Allow locking" can stay off in the Nuki app. The state still comes from MQTT.
 > - **Who and how**: a people list `authId = person, via` per lock (e.g. `178887 = Alice, fob`) names the person and the way (fob, app, web…) of every MQTT lock action, without the cloud; events and "Last …" sensors get `via` and `trusted`.
-> - **Linked locks**: two locks on one door; a trusted opening of one (a person of the list or the lock button, never by hand nor by a Matter/MQTT command) unlocks the other.
+> - **The logbook says who**: a person of the list may be an HA person (`178887 = person.alice, fob`, or her name). Her name is shown, and the lock's state changes are written in her HA user's context, so the logbook (Activity) shows her. An unlock pressed in HA keeps the presser's context until the lock reports the new state; a manual turn right after is nobody's.
+> - **Linked locks**: two locks on one door; a trusted opening of one (a person of the list or the lock button, never by hand nor by a Matter/MQTT command) unlocks the other, in the same person's context.
+> - The **Locked** binary sensor is off by default: it repeats the lock entity.
 > - **Button and fob presses** entity (`button_press_1..3`, `fob_press_1..3`), a **Problem** binary sensor (jam, calibration, batteries, MQTT down) and a `command_failed` activity event.
 > - Fixes for MQTT only setups: `keypadMountingState` is read from MQTT, and a lock without keypad no longer gets keypad entities.
 > - Russian translation.
@@ -31,7 +33,7 @@ It gives access to every feature of the lock **without a Bridge** (not compatibl
 | --- | --- |
 | Lock | Lock, unlock, open (unlatch); open, opening and jammed states; `changed_by` = last person |
 | Sensors | Battery (%), Lock state, Mode, Door security, **Last user**, **Last unlock user**, **Last unlatch user**, **Last lock user**, Last action, Last action trigger, Last action time, Firmware, Nuki server state |
-| Binary sensors | Locked, Battery critical, Charging, Night mode active, MQTT connection, Nuki server connection, Web API connection, **Problem** (attribute `problems`: `motor_blocked`, `uncalibrated`, `battery_critical`, `keypad_battery_critical`, `door_sensor_battery_critical`, `mqtt_offline`, `web_api_offline`) |
+| Binary sensors | Locked (off by default: it repeats the lock entity), Battery critical, Charging, Night mode active, MQTT connection, Nuki server connection, Web API connection, **Problem** (attribute `problems`: `motor_blocked`, `uncalibrated`, `battery_critical`, `keypad_battery_critical`, `door_sensor_battery_critical`, `mqtt_offline`, `web_api_offline`) |
 | Switches | Auto lock, Button enabled, LED enabled, Automatic updates, Slow speed in night mode, Pairing via button, Detached cylinder, Lift-up handle, Automatic battery type detection, **Access "name"** (one per app user) |
 | Selects | Single button press, Double button press, Motor speed, Lock 'n' Go timeout, Unlatch duration, Bluetooth advertising mode, Battery type |
 | Number | Auto lock timeout |
@@ -209,7 +211,7 @@ uv pip install --python .venv/bin/python -r requirements_test.txt
 .venv/bin/python -m pytest tests/
 ```
 
-77 tests cover the Web API only mode, the MQTT mode, the MQTT only mode (no token), the Matter channel, the people list, the linked locks, the accessories, the config flow, the diagnostics, the brand images and the translations (Home Assistant 2026.10.4). They also run in GitHub Actions, with the hassfest and HACS validations.
+80 tests cover the Web API only mode, the MQTT mode, the MQTT only mode (no token), the Matter channel, the people list and its HA persons, the linked locks, the accessories, the config flow, the diagnostics, the brand images and the translations (Home Assistant 2026.10.4). They also run in GitHub Actions, with the hassfest and HACS validations.
 
 Sources: [Web API specification](https://api.nuki.io/static/swagger/swagger.json), [MQTT API specification v1.6](https://developer.nuki.io/t/about-the-mqtt-category/14233), [Nuki documentation](https://docs.nuki.io/guide/).
 

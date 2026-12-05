@@ -49,7 +49,9 @@ async def test_entities(hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
         == "closed_and_locked"
     )
     assert hass.states.get("binary_sensor.porte_d_entree_door_sensor").state == "off"
-    assert hass.states.get("binary_sensor.porte_d_entree_locked").state == "off"
+    # Repeats the lock entity: created, but off by default
+    assert hass.states.get("binary_sensor.porte_d_entree_locked") is None
+    assert er.async_get(hass).async_get("binary_sensor.porte_d_entree_locked").disabled
     assert hass.states.get("binary_sensor.porte_d_entree_battery_critical").state == "off"
     assert (
         hass.states.get("binary_sensor.porte_d_entree_keypad_battery_critical").state

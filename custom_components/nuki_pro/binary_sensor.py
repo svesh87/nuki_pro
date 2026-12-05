@@ -115,10 +115,12 @@ class NukiBinarySensorDescription(BinarySensorEntityDescription):
 BINARY_SENSORS: tuple[NukiBinarySensorDescription, ...] = (
     # Lock
     NukiBinarySensorDescription(
-        # Lock device class: on means unlocked
+        # Lock device class: on means unlocked. Off by default: it only repeats the lock
+        # entity, and shows up twice next to it on the generated dashboards and logbook.
         key="locked",
         translation_key="locked",
         device_class=BinarySensorDeviceClass.LOCK,
+        entity_registry_enabled_default=False,
         value_fn=_unlocked,
     ),
     NukiBinarySensorDescription(

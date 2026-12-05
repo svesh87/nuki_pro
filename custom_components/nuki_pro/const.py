@@ -35,6 +35,10 @@ LINK_TRIGGER_ACTIONS: Final = frozenset({1, 3})
 # After a linked unlock, the openings of the target lock are not passed on
 # (no ping-pong between two locks linked both ways)
 LINK_LOOP_GUARD_SECONDS: Final = 10
+# A lockActionEvent of a person tied to an HA user: the lock's state changes
+# of the next seconds (the motor turning, then the end state) are written in
+# that user's context, so the logbook shows who it was
+USER_CONTEXT_SECONDS: Final = 15
 
 DEFAULT_MQTT_BASE_TOPIC: Final = "nuki"
 

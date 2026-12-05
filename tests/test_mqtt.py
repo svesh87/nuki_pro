@@ -6,7 +6,7 @@ import asyncio
 from unittest.mock import patch
 
 import pytest
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant_custom_component.common import (
@@ -405,6 +405,79 @@ async def test_who_opened(
     last = hass.states.get("sensor.porte_d_entree_last_user")
     assert last.attributes["via"] == via
     assert last.attributes["trusted"] is trusted
+
+
+async def test_ha_person_context(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient
+) -> None:
+    """A person of the list that is an HA person: its name, and its HA user as
+    the context of the lock's state change (the logbook shows who it was)."""
+    hass.states.async_set(
+        "person.sergei", "home", {"friendly_name": "Sergei", "user_id": "u-sergei"}
+    )
+    hass.states.async_set(
+        "person.svetlana", "home", {"friendly_name": "Svetlana", "user_id": "u-sveta"}
+    )
+    people = (
+        "178887 = person.sergei, брелок\n"
+        "239433 = svetlana, брелок\n"
+        "61042 = person.nobody, приложение\n"
+    )
+    await _setup_mqtt_only(hass, {"action_transport": "auto", "auth_labels": people})
+
+    await _push(hass, "lockActionEvent", "1,0,178887,0,0")
+    event = hass.states.get(EVENT)
+    assert event.attributes["user"] == "Sergei"
+    assert event.context.user_id == "u-sergei"
+    await _push(hass, "state", "3")
+    lock = hass.states.get(LOCK)
+    assert (lock.state, lock.context.user_id) == ("unlocked", "u-sergei")
+    assert lock.attributes["changed_by"] == "Sergei"
+
+    # By name, case aside
+    await _push(hass, "lockActionEvent", "2,0,239433,0,0")
+    await _push(hass, "state", "1")
+    lock = hass.states.get(LOCK)
+    assert (lock.state, lock.context.user_id) == ("locked", "u-sveta")
+
+    # A manual turn right after is nobody's
+    await _push(hass, "lockActionEvent", "1,1,0,0,0")
+    await _push(hass, "state", "3")
+    assert hass.states.get(LOCK).context.user_id is None
+
+    # An unknown person entity: shown as written, no user
+    await _push(hass, "lockActionEvent", "2,0,61042,0,0")
+    event = hass.states.get(EVENT)
+    assert (event.attributes["user"], event.context.user_id) == ("person.nobody", None)
+
+
+async def test_ha_button_keeps_caller(
+    hass: HomeAssistant, mqtt_mock: MqttMockHAClient, hass_admin_user
+) -> None:
+    """Unlock pressed in HA: the lock's state changes stay the presser's, even
+    when the lock answers after HA's own 5 s, and the Matter event (trigger
+    171) that follows does not clear it."""
+    await _setup_mqtt_only(
+        hass, {"action_transport": "matter", "matter_lock": MATTER_LOCK}
+    )
+    # The Matter lock's unlock is mocked (it would mock ours too: lock.unlock is
+    # one service), so the press goes through the integration's own service
+    matter = async_mock_service(hass, "lock", "unlock")
+    # HA's own context window shorter than the steps: only ours can carry it
+    with patch("homeassistant.helpers.entity.CONTEXT_RECENT_TIME_SECONDS", 0.05):
+        await hass.services.async_call(
+            "nuki_pro",
+            "lock_action",
+            {"entity_id": LOCK, "action": "unlock"},
+            blocking=True,
+            context=Context(user_id=hass_admin_user.id),
+        )
+        assert [call.data for call in matter] == [{"entity_id": MATTER_LOCK}]
+        await _push(hass, "lockActionEvent", "1,171,0,0,0")
+        await _push(hass, "state", "2")
+        await _push(hass, "state", "3")
+    lock = hass.states.get(LOCK)
+    assert (lock.state, lock.context.user_id) == ("unlocked", hass_admin_user.id)
 
 
 async def test_presses(hass: HomeAssistant, mqtt_mock: MqttMockHAClient) -> None:

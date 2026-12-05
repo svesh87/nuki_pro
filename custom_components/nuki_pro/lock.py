@@ -7,7 +7,12 @@ from typing import Any
 import voluptuous as vol
 
 from homeassistant.components.lock import LockEntity, LockEntityFeature
-from homeassistant.core import HomeAssistant, ServiceResponse, SupportsResponse
+from homeassistant.core import (
+    HomeAssistant,
+    ServiceResponse,
+    SupportsResponse,
+    callback,
+)
 from homeassistant.helpers import config_validation as cv, entity_platform
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
@@ -183,6 +188,13 @@ class NukiLock(NukiProEntity, LockEntity):
         """Motor blocked."""
         return self._state == STATE_MOTOR_BLOCKED
 
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        """Write the state; right after a person's event, in their HA user's name."""
+        if (context := self.coordinator.recent_user_context()) is not None:
+            self.async_set_context(context)
+        super()._handle_coordinator_update()
+
     @property
     def changed_by(self) -> str | None:
         """Person behind the last lock activity."""
@@ -194,16 +206,24 @@ class NukiLock(NukiProEntity, LockEntity):
         """Lock 'n' Go flag: the lock relocks by itself shortly."""
         return {"lock_n_go_pending": self._state == STATE_UNLOCKED_LNG}
 
+    def _remember_caller(self) -> None:
+        # HA set the service call's context on the entity (who pressed): the
+        # state changes the command brings keep it, even after HA's 5 s
+        self.coordinator.remember_context(self._context)
+
     async def async_lock(self, **kwargs: Any) -> None:
         """Lock the door."""
+        self._remember_caller()
         await self.coordinator.async_lock_action(LockAction.LOCK)
 
     async def async_unlock(self, **kwargs: Any) -> None:
         """Unlock the door."""
+        self._remember_caller()
         await self.coordinator.async_lock_action(LockAction.UNLOCK)
 
     async def async_open(self, **kwargs: Any) -> None:
         """Unlatch the door."""
+        self._remember_caller()
         await self.coordinator.async_lock_action(LockAction.UNLATCH)
 
     # Entity services ---------------------------------------------------------
@@ -212,6 +232,7 @@ class NukiLock(NukiProEntity, LockEntity):
         self, action: str, transport: str | None = None
     ) -> None:
         """Run any lock action, optionally forcing the channel."""
+        self._remember_caller()
         await self.coordinator.async_lock_action(
             LockAction(action),
             ActionTransport(transport) if transport else None,

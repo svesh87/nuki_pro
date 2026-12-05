@@ -109,6 +109,9 @@ MQTT_TRIGGERS: dict[int, str] = {
 TRIGGER_BUTTON = 2
 # App, Bluetooth, fob or Nuki Web: the authId says which
 TRIGGER_SYSTEM = 0
+# A command over Matter/HomeKit or MQTT: sent by HA (or a linked lock), whose
+# context (the user who pressed) is already known
+COMMAND_TRIGGERS = frozenset({171, 172})
 
 # lockActionEvent action codes for a press configured as "no action"
 ACTION_FOB_NO_ACTION = 80

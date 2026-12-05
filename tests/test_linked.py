@@ -153,6 +153,23 @@ async def test_no_ping_pong(hass: HomeAssistant, locks) -> None:
     assert _targets(calls) == [LOWER_MATTER, UPPER_MATTER]
 
 
+async def test_lower_opening_is_the_same_persons(hass: HomeAssistant, locks) -> None:
+    """Серёжа (an HA person by that name) opens the upper lock with his fob:
+    the lower lock's opening, a Matter command, is written in his context."""
+    hass.states.async_set(
+        "person.sergei",
+        "home",
+        {"friendly_name": "Серёжа", "user_id": "u-sergei"},
+    )
+    # HA's own context window shorter than the steps: only ours can carry it
+    with patch("homeassistant.helpers.entity.CONTEXT_RECENT_TIME_SECONDS", 0.05):
+        await _push(hass, UPPER, "lockActionEvent", "3,0,178887,0,0")
+        await _push(hass, LOWER, "lockActionEvent", "1,171,0,0,0")
+        await _push(hass, LOWER, "state", "3")
+    lower = hass.states.get("lock.nizhnii")
+    assert (lower.state, lower.context.user_id) == ("unlocked", "u-sergei")
+
+
 async def test_already_open_left_alone(hass: HomeAssistant, locks) -> None:
     """A linked lock already unlocked gets no command."""
     _, _, calls = locks

@@ -22,7 +22,7 @@ from typing import Any
 from homeassistant.components import mqtt
 from homeassistant.components.mqtt.models import ReceiveMessage
 from homeassistant.config_entries import ConfigEntry, ConfigEntryState
-from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, Context, HomeAssistant, callback
 from homeassistant.exceptions import (
     ConfigEntryAuthFailed,
     ConfigEntryNotReady,
@@ -85,6 +85,7 @@ from .const import (
     PRODUCT_VARIANTS,
     STATE_WRONG_CODE,
     STATE_WRONG_FINGERPRINT,
+    USER_CONTEXT_SECONDS,
     WEB_LOCK_ACTIONS,
     WEEKDAY_BITS,
     ActionTransport,
@@ -108,6 +109,7 @@ from .mqtt_api import (
     TOPIC_LOCK_ACTION_EVENT,
     TOPIC_NAME,
     TOPIC_SERVER_CONNECTED,
+    COMMAND_TRIGGERS,
     TRIGGER_BUTTON,
     TRIGGER_SYSTEM,
     parse_bool,
@@ -223,6 +225,8 @@ class NukiProCoordinator(DataUpdateCoordinator[NukiData]):
         self.linked_locks: list[str] = list(options.get(CONF_LINKED_LOCKS, []))
         # Until then, openings of this lock are not passed to linked locks
         self._link_guard_until = 0.0
+        # HA user of the person behind the last live lockActionEvent, and when
+        self._user_context: tuple[Context, float] | None = None
         self.auth_entities_enabled: bool = options.get(CONF_AUTH_ENTITIES, True)
         # Without a user choice the interval follows the MQTT state: 30 s
         # while the Web API is the only live source, 300 s with MQTT online
@@ -625,13 +629,22 @@ class NukiProCoordinator(DataUpdateCoordinator[NukiData]):
             if event.trigger == TRIGGER_SYSTEM and not event.code_id and event.auth_id
             else None
         )
+        user = self.data.auth_name(event.auth_id, event.code_id)
+        user_id = None
+        if label is not None and label.person:
+            user, user_id = self._ha_person(label.person)
+        if event.trigger not in COMMAND_TRIGGERS:
+            # The person's HA user, or explicitly nobody (a manual turn right
+            # after someone's opening is not theirs). A command HA sent keeps
+            # the context of its service call (remember_context).
+            self.remember_context(Context(user_id=user_id))
         activity = NukiActivity(
             action=event.action,
             timestamp=dt_util.utcnow(),
             origin="mqtt",
             event=LOG_ACTIONS.get(event.action, f"action_{event.action}"),
             trigger=trigger,
-            user=self.data.auth_name(event.auth_id, event.code_id),
+            user=user,
             auth_id=event.auth_id,
             code_id=event.code_id,
             source=event.keypad_source,
@@ -656,6 +669,56 @@ class NukiProCoordinator(DataUpdateCoordinator[NukiData]):
         self._schedule_refreshes(REFRESH_AFTER_MQTT_EVENT)
         if activity.trusted and event.action in LINK_TRIGGER_ACTIONS:
             self._unlock_linked_locks(activity)
+
+    @callback
+    def _ha_person(self, person: str) -> tuple[str, str | None]:
+        """Name and HA user of a person of the people list.
+
+        The list may name an HA person: its entity id (person.sergei) or its
+        name. Then the person's own name is shown and its HA user is known;
+        any other text stays as written, without a user.
+        """
+        if person.startswith("person."):
+            state = self.hass.states.get(person)
+            if state is None:
+                LOGGER.warning(
+                    "People list of Nuki %s: no entity %s", self.nuki_id, person
+                )
+                return person, None
+        else:
+            wanted = person.casefold()
+            state = next(
+                (
+                    s
+                    for s in self.hass.states.async_all("person")
+                    if s.name.casefold() == wanted
+                ),
+                None,
+            )
+            if state is None:
+                return person, None
+        return state.name, state.attributes.get("user_id")
+
+    @callback
+    def remember_context(self, context: Context | None) -> None:
+        """Write the lock's state changes of the next seconds in this context.
+
+        From a lockActionEvent (the person's HA user, or nobody), from an HA
+        service call on the lock (who pressed), or from the linked lock (who
+        opened that one). HA itself keeps a context only 5 s; the motor and
+        the MQTT state can take longer.
+        """
+        self._user_context = (context, time.monotonic()) if context else None
+
+    @callback
+    def recent_user_context(self) -> Context | None:
+        """Context of whoever just used the lock, if any."""
+        if self._user_context is None:
+            return None
+        context, since = self._user_context
+        if time.monotonic() - since > USER_CONTEXT_SECONDS:
+            return None
+        return context
 
     # Linked locks ------------------------------------------------------------
 
@@ -693,6 +756,8 @@ class NukiProCoordinator(DataUpdateCoordinator[NukiData]):
                 LOGGER.debug("Linked lock %s is already open", entry.title)
                 continue
             target._link_guard_until = now + LINK_LOOP_GUARD_SECONDS
+            # The other lock's opening is the same person's
+            target.remember_context(self.recent_user_context())
             LOGGER.info(
                 "%s opened by %s (%s): unlocking %s",
                 self.config_entry.title,

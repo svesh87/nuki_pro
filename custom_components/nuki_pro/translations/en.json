@@ -110,7 +110,7 @@
         "data_description": {
           "scan_interval": "Leave empty for automatic: 30 s, or 300 s while MQTT is online.",
           "matter_lock": "For the Matter channel: the same lock added through Matter.",
-          "auth_labels": "One line per authorization, e.g. 178887 = Alice, fob. The ids come with each lock action (lockActionEvent) and differ from lock to lock. Write - as the person for nobody (66368 = -, web). Wins over the cloud names; only these ids count as trusted.",
+          "auth_labels": "One line per authorization, e.g. 178887 = Alice, fob. The ids come with each lock action (lockActionEvent) and differ from lock to lock. Write - as the person for nobody (66368 = -, web). The person may be an HA person (178887 = person.alice, fob, or her name): the logbook then shows her as the one who opened. Wins over the cloud names; only these ids count as trusted.",
           "linked_locks": "Two locks on one door: when this one is unlocked or unlatched by a person of the list or its button (not by hand, not by Matter/MQTT), unlock these too, each through its own channel. Their openings in the next 10 s are not passed back."
         }
       }
